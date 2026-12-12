@@ -1,0 +1,127 @@
+/* postAI — generated from tokens.json */
+:root, [data-theme="light"] {
+  --brand-blue: #2f6bff; /* Azul da marca: fundo do símbolo, o glifo do "p" na versão horizontal e blocos de cor. Não usar em texto pequeno sobre branco: para isso use brand-ink. */
+  --brand-blue-light: #7fa3ff; /* Glifo do "p" na versão horizontal negativa, sobre ink ou background escuro. */
+  --brand-violet: #7a3cff; /* Cor de apoio, fora do logotipo: marca Reels no calendário, chips e gráficos (5,4:1 sobre branco). */
+  --brand-violet-light: #b79bff; /* Cor de apoio para Reels em fundo escuro. Não faz parte do logotipo. */
+  --ink: #0e1024; /* Texto principal e o nome "postAI" do logotipo. Sobre background e surface. */
+  --muted: #5a607a; /* Texto de apoio, rótulos e legendas pequenas (passa 4,5:1 em surface e background). */
+  --background: #f5f6fa; /* Fundo da página. */
+  --surface: #ffffff; /* Cartões, menu lateral, campos e modais. */
+  --surface-2: #f0f2f8; /* Áreas de apoio dentro de cartões, trilho de barras de progresso, chips neutros. */
+  --line: #e3e6ef; /* Bordas de cartões, divisórias e campos. */
+  --action: #2559e6; /* Fundo do botão principal e barras de progresso. Texto branco por cima (4,6:1 ou mais). */
+  --brand-soft: #eef2ff; /* Fundo de item ativo no menu, seleção e chips da marca. */
+  --brand-ink: #2340c9; /* Texto e links sobre brand-soft, surface ou background. */
+  --violet-soft: #f2ecff; /* Fundo de chips de Reel, ações automáticas e modo férias. */
+  --violet-ink: #6a2fe8; /* Texto sobre violet-soft. */
+  --success: #0f7a55; /* Aprovado, publicado, conectado e notas acima da mínima. Texto sobre success-soft ou surface. */
+  --success-soft: #e5f5ee; /* Fundo de chips e avisos de sucesso. */
+  --warning: #8f5000; /* Aguardando você, dados de exemplo e prazos. Texto sobre warning-soft ou surface. */
+  --warning-soft: #fff3df; /* Fundo de faixas e chips de atenção. */
+  --danger: #b4283f; /* Erros, desconectado e ações que gastam além do teto. Só para estado, nunca decorativo. */
+  --danger-soft: #fcebee; /* Fundo de avisos de erro. */
+  --shadow-card: 0 1px 2px rgba(14,16,36,0.05); /* Cartões no tema claro. No escuro, só a borda line. */
+}
+[data-theme="dark"] {
+  --brand-blue: #2f6bff;
+  --brand-blue-light: #7fa3ff;
+  --brand-violet: #7a3cff;
+  --brand-violet-light: #b79bff;
+  --ink: #eef0fa;
+  --muted: #a3a9c7;
+  --background: #0b0d1c;
+  --surface: #14172b;
+  --surface-2: #1c2039;
+  --line: #2a2f4d;
+  --action: #3a66ee;
+  --brand-soft: #1d2754;
+  --brand-ink: #b3c6ff;
+  --violet-soft: #261a4a;
+  --violet-ink: #c2a8ff;
+  --success: #45cf96;
+  --success-soft: #0e2c22;
+  --warning: #f2b248;
+  --warning-soft: #33260e;
+  --danger: #ff8597;
+  --danger-soft: #3a1720;
+}
+:root {
+  --space-1: 4px; /* Entre ícone e texto pequeno. */
+  --space-2: 8px; /* Entre chips e botões lado a lado. */
+  --space-3: 12px; /* Entre linhas de uma lista dentro de um cartão. */
+  --space-4: 16px; /* Padding de cartões pequenos e grades de indicadores. */
+  --space-5: 22px; /* Padding de cartões e espaço entre seções da página. */
+  --space-6: 32px; /* Margens laterais da página no desktop. */
+  --radius-sm: 8px; /* Miniaturas e chips quadrados. */
+  --radius-md: 10px; /* Botões e campos. */
+  --radius-lg: 14px; /* Cartões e modais. */
+  --radius-icon: 23%; /* Canto do quadrado do símbolo (23% do lado). Não usar em interface. */
+  --radius-pill: 999px; /* Chips de status, filtros e badges. */
+  --font-sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: Poppins, Inter, system-ui, sans-serif;
+  --text-display: 700 48px/52px var(--font-display);
+  --text-h1: 700 26px/32px var(--font-sans);
+  --text-h2: 700 17px/24px var(--font-sans);
+  --text-number: 700 30px/36px var(--font-sans);
+  --text-body: 400 15px/22px var(--font-sans);
+  --text-body-strong: 600 15px/22px var(--font-sans);
+  --text-small: 400 13px/19px var(--font-sans);
+  --text-label: 600 12px/16px var(--font-sans);
+}
+.display {
+  font-family: var(--font-display);
+  font-size: 48px;
+  line-height: 52px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+.h1 {
+  font-family: var(--font-sans);
+  font-size: 26px;
+  line-height: 32px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.h2 {
+  font-family: var(--font-sans);
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.number {
+  font-family: var(--font-sans);
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.body-strong {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.small {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 19px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.label {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0;
+}

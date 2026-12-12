@@ -1,0 +1,21 @@
+# Borda pública do postAI (R2 + webhook da Evolution). Só produção. Um cron só: o vigia do processador (a cada 15 min).
+#   npx wrangler@4 deploy
+#   npx wrangler@4 tail kinamidia-worker
+# Segredos: ARQUIVOS_SEGREDO, MIDIA_SEGREDO, WHATSAPP_WEBHOOK_SEGREDO, FIREBASE_SA_JSON, RESEND_API_KEY e RESEND_FROM (wrangler secret put).
+name = "kinamidia-worker"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+[vars]
+FIREBASE_PROJECT_ID = "kinamidia1"
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+[[r2_buckets]]
+binding = "MIDIA"
+bucket_name = "kinamidia-midia"
+
+[observability]
+enabled = true

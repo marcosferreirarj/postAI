@@ -1,0 +1,18 @@
+loginvm.txt
+.env
+.env*.local
+node_modules/
+.next/
+.vercel/
+*.tsbuildinfo
+next-env.d.ts
+infra/render/credencial*.json
+
+.vercel
+.env*
+!.env.local.example
+meta-token.txt
+.superpowers/
+
+# anexos gerados por scripts/kit-auditoria-youtube.mjs
+auditoria-youtube/

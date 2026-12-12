@@ -1,0 +1,215 @@
+{
+  "manifestVersion": 3,
+  "name": "postAI",
+  "namespace": "postAI",
+  "files": [
+    "assets/Icones/README.md",
+    "assets/Logos/README.md",
+    "logotipo.md",
+    "tokens.css",
+    "voz-e-tom.md"
+  ],
+  "libraries": [],
+  "components": [],
+  "assetGroups": [
+    {
+      "name": "Logos",
+      "tile": "l",
+      "order": [
+        "postai-horizontal.svg",
+        "postai-horizontal-icone.svg",
+        "postai-horizontal-negativo.svg",
+        "postai-horizontal-mono.svg",
+        "postai-nome.svg",
+        "postai-nome-negativo.svg",
+        "postai-simbolo.svg",
+        "postai-simbolo-tinta.svg",
+        "postai-glifo-azul.svg",
+        "postai-glifo-branco.svg",
+        "postai-glifo-tinta.svg"
+      ],
+      "files": [
+        {
+          "path": "assets/Logos/postai-horizontal.svg",
+          "id": "033d77f89f688174a60a709a111d8806"
+        },
+        {
+          "path": "assets/Logos/postai-horizontal-icone.svg",
+          "id": "a320f611214020405c0216a234ada2a1"
+        },
+        {
+          "path": "assets/Logos/postai-horizontal-negativo.svg",
+          "id": "8c7984359752279684543266f0264987"
+        },
+        {
+          "path": "assets/Logos/postai-horizontal-mono.svg",
+          "id": "44d941b9ed4b06ea995160bc782c5d2e"
+        },
+        {
+          "path": "assets/Logos/postai-nome.svg",
+          "id": "cf2ee74653f893410d9769b973ef855a"
+        },
+        {
+          "path": "assets/Logos/postai-nome-negativo.svg",
+          "id": "7ec31e50ec82879e5a11339211a27fb8"
+        },
+        {
+          "path": "assets/Logos/postai-simbolo.svg",
+          "id": "97bfa55b9257271dbb37e67a7555a64c"
+        },
+        {
+          "path": "assets/Logos/postai-simbolo-tinta.svg",
+          "id": "93deaeec766b95d449d450ffd94cd268"
+        },
+        {
+          "path": "assets/Logos/postai-glifo-azul.svg",
+          "id": "b516306ebccbbf189118e4251312fa8c"
+        },
+        {
+          "path": "assets/Logos/postai-glifo-branco.svg",
+          "id": "1fd2a6ee5dda2fabdf815eafae0f0915"
+        },
+        {
+          "path": "assets/Logos/postai-glifo-tinta.svg",
+          "id": "0bf261621a1ec579ab62a4d6fec6f9c1"
+        }
+      ]
+    },
+    {
+      "name": "Ícones e redes",
+      "order": [
+        "postai-avatar-1080.png",
+        "apple-icon.png",
+        "icon-512.png",
+        "icon-maskable-512.png",
+        "opengraph-image.png"
+      ],
+      "files": [
+        {
+          "path": "assets/Ícones e redes/postai-avatar-1080.png",
+          "id": "3880572692891dfa22e45c6fbe279e82"
+        },
+        {
+          "path": "assets/Ícones e redes/apple-icon.png",
+          "id": "214082bc15a7fb6ec80604c21e946475"
+        },
+        {
+          "path": "assets/Ícones e redes/icon-512.png",
+          "id": "46cae2432ba28b778bc98e3ba9a78114"
+        },
+        {
+          "path": "assets/Ícones e redes/icon-maskable-512.png",
+          "id": "bb4463b9e60af2adca66e189333a53d8"
+        },
+        {
+          "path": "assets/Ícones e redes/opengraph-image.png",
+          "id": "1d4f9710dcf924ae38fc6a6159f7261c"
+        }
+      ]
+    },
+    {
+      "name": "Icones"
+    }
+  ],
+  "storage": {
+    "files": {
+      "assets/Logos/postai-glifo-azul.svg": {
+        "store": "blob",
+        "id": "b516306ebccbbf189118e4251312fa8c",
+        "bytes": 475,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/postai-glifo-branco.svg": {
+        "store": "blob",
+        "id": "1fd2a6ee5dda2fabdf815eafae0f0915",
+        "bytes": 475,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/postai-glifo-tinta.svg": {
+        "store": "blob",
+        "id": "0bf261621a1ec579ab62a4d6fec6f9c1",
+        "bytes": 475,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/postai-horizontal-icone.svg": {
+        "store": "blob",
+        "id": "a320f611214020405c0216a234ada2a1",
+        "bytes": 3641,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/postai-horizontal-mono.svg": {
+        "store": "blob",
+        "id": "44d941b9ed4b06ea995160bc782c5d2e",
+        "bytes": 3662,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/postai-horizontal-negativo.svg": {
+        "store": "blob",
+        "id": "8c7984359752279684543266f0264987",
+        "bytes": 3662,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/postai-horizontal.svg": {
+        "store": "blob",
+        "id": "033d77f89f688174a60a709a111d8806",
+        "bytes": 3662,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/postai-nome-negativo.svg": {
+        "store": "blob",
+        "id": "7ec31e50ec82879e5a11339211a27fb8",
+        "bytes": 3114,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/postai-nome.svg": {
+        "store": "blob",
+        "id": "cf2ee74653f893410d9769b973ef855a",
+        "bytes": 3114,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/postai-simbolo-tinta.svg": {
+        "store": "blob",
+        "id": "93deaeec766b95d449d450ffd94cd268",
+        "bytes": 585,
+        "type": "image/svg+xml"
+      },
+      "assets/Logos/postai-simbolo.svg": {
+        "store": "blob",
+        "id": "97bfa55b9257271dbb37e67a7555a64c",
+        "bytes": 585,
+        "type": "image/svg+xml"
+      },
+      "assets/Ícones e redes/apple-icon.png": {
+        "store": "blob",
+        "id": "214082bc15a7fb6ec80604c21e946475",
+        "bytes": 2738,
+        "type": "image/png"
+      },
+      "assets/Ícones e redes/icon-512.png": {
+        "store": "blob",
+        "id": "46cae2432ba28b778bc98e3ba9a78114",
+        "bytes": 14238,
+        "type": "image/png"
+      },
+      "assets/Ícones e redes/icon-maskable-512.png": {
+        "store": "blob",
+        "id": "bb4463b9e60af2adca66e189333a53d8",
+        "bytes": 7143,
+        "type": "image/png"
+      },
+      "assets/Ícones e redes/opengraph-image.png": {
+        "store": "blob",
+        "id": "1d4f9710dcf924ae38fc6a6159f7261c",
+        "bytes": 34992,
+        "type": "image/png"
+      },
+      "assets/Ícones e redes/postai-avatar-1080.png": {
+        "store": "blob",
+        "id": "3880572692891dfa22e45c6fbe279e82",
+        "bytes": 18111,
+        "type": "image/png"
+      }
+    },
+    "blobBytesUsed": 100672
+  }
+}

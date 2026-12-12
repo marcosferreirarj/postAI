@@ -1,0 +1,9 @@
+rules_version = '2';
+// Tudo passa pelo servidor (firebase-admin ignora estas regras). O cliente não lê nem grava nada.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

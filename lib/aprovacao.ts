@@ -1,0 +1,103 @@
+/**
+ * Aprovar, pedir refação, reagendar e voltar para a fila, cada um numa transação. Aprovar e refazer só valem
+ * com o item em PENDENTE_APROVACAO, e a tentativa recusada também fica em `aprovacoes`.
+ * Recebe o Firestore: o painel (Vercel) e o processador (VM) usam a mesma regra.
+ */
+// Só tipos: este módulo roda também no processador, onde lib/ não enxerga o firebase-admin.
+import type { Firestore, Transaction } from 'firebase-admin/firestore';
+import { proximaVaga } from './agenda.ts';
+import { aprovadoMovel, decidir, destinoAprovado, type AcaoAprovacao, type ModoAprovacao } from './fluxo.ts';
+import { destinosDe, type Agenda, type Destino, type Fila, type Status } from './tipos.ts';
+
+/** Rascunho do TikTok já saiu (ou está saindo do processamento): não volta nem sai de novo. */
+const tkSaiu = (estado: unknown) => estado === 'processando' || estado === 'entregue';
+
+export type Decisao = { aceita: false; erro?: string } | { aceita: true; status: Status; agendadoPara: string | null };
+
+/** Próximo horário livre da fila, lido dentro da transação (agendas ativas e AGENDADOS futuros). */
+async function vagaLivre(db: Firestore, t: Transaction, fila: Fila, agora: Date): Promise<string | null> {
+  const [agendas, agendados] = await Promise.all([t.get(db.collection('agendas')), t.get(db.collection('itens').where('status', '==', 'AGENDADO'))]);
+  const ocupados = new Set(agendados.docs.map((d) => d.get('agendadoPara') as string | null).filter((x): x is string => !!x));
+  return proximaVaga(agendas.docs.map((d) => ({ ...(d.data() as Agenda), id: d.id })), fila, ocupados, agora);
+}
+
+export async function decidirItem(
+  db: Firestore,
+  codigo: number,
+  acao: AcaoAprovacao,
+  comentario: string,
+  origem: string,
+  canal: 'painel' | 'whatsapp' | 'auto',
+  modo: ModoAprovacao = 'proximo',
+  quando: string | null = null,
+): Promise<Decisao> {
+  const ref = db.collection('itens').doc(String(codigo));
+  const agora = new Date();
+  const em = agora.toISOString();
+  return db.runTransaction(async (t) => {
+    const doc = await t.get(ref);
+    const novo = doc.exists ? decidir(doc.get('status'), acao) : null;
+    let destino: ReturnType<typeof destinoAprovado> | null = null;
+    if (novo === 'APROVADO' && (doc.get('versoes') as unknown[] | undefined)?.length && !doc.get('versaoEscolhida'))
+      return { aceita: false, erro: `Escolha a versão do item ${codigo} (A ou B) antes de aprovar.` };
+    if (novo === 'APROVADO') {
+      const vaga = modo === 'proximo' ? await vagaLivre(db, t, doc.get('fila') as Fila, agora) : null;
+      destino = destinoAprovado(modo, quando, vaga, agora);
+      if ('erro' in destino) return { aceita: false, erro: destino.erro };
+    }
+    t.create(db.collection('aprovacoes').doc(), { item: codigo, canal, acao, comentario, origem, aceita: novo !== null, em });
+    if (!novo) return { aceita: false };
+    if (novo === 'REFAZER') {
+      t.update(ref, { status: novo, atualizadoEm: em, comentarioRefazer: comentario });
+      return { aceita: true, status: novo, agendadoPara: null };
+    }
+    const d = destino as Exclude<typeof destino, { erro: string } | null>;
+    const agendadoPara = d.status === 'AGENDADO' ? d.agendadoPara : null;
+    // YouTube só sobe quando a hora é conhecida (agora ou com data): a tarefa `youtube` agenda lá com publishAt.
+    const destinos = destinosDe({ destinos: doc.get('destinos') as Destino[] | undefined });
+    const paraYoutube = (d.status === 'APROVADO' || agendadoPara) && destinos.includes('youtube');
+    // TikTok não agenda: a tarefa `tiktok` só manda o rascunho quando o item chega à hora de publicar.
+    const paraTiktok = destinos.includes('tiktok') && !tkSaiu(doc.get('tkEstado'));
+    t.update(ref, { status: d.status, agendadoPara, atualizadoEm: em, ...(paraYoutube ? { ytEstado: 'pendente' } : {}), ...(paraTiktok ? { tkEstado: 'pendente', tkTentativas: 0, tkErro: null } : {}) });
+    return { aceita: true, status: d.status, agendadoPara };
+  });
+}
+
+/**
+ * Reagenda um aprovado (AGENDADO ou APROVADO) para `quando` (ISO) ou para "sem data" (`null`).
+ * Se o vídeo já está agendado no YouTube, devolve o id para quem chama apagar lá; ele sobe de novo com a hora nova.
+ * `tkEntregue`: o rascunho do TikTok já saiu e não dá para desfazer pela API.
+ */
+export async function reagendarItem(db: Firestore, codigo: number, quando: string | null): Promise<{ ok: true; ytVideoId: string | null; tkEntregue: boolean } | { ok: false; erro: string }> {
+  if (quando !== null && !(Date.parse(quando) > Date.now())) return { ok: false, erro: 'Essa data e hora já passaram.' };
+  const ref = db.collection('itens').doc(String(codigo));
+  return db.runTransaction(async (t) => {
+    const d = await t.get(ref);
+    if (!d.exists || !aprovadoMovel(d.get('status'))) return { ok: false as const, erro: `O item ${codigo} não está aprovado esperando publicação.` };
+    if (d.get('ytEstado') === 'enviando') return { ok: false as const, erro: 'O vídeo está subindo para o YouTube agora. Tente daqui a 1 minuto.' };
+    if (d.get('tkEstado') === 'enviando') return { ok: false as const, erro: 'O vídeo está subindo para o TikTok agora. Tente daqui a 1 minuto.' };
+    const ytVideoId = (d.get('ytVideoId') as string | undefined) ?? null;
+    const temYt = d.get('ytEstado') !== undefined && d.get('ytEstado') !== null;
+    t.update(ref, {
+      status: 'AGENDADO',
+      agendadoPara: quando ? new Date(quando).toISOString() : null,
+      atualizadoEm: new Date().toISOString(),
+      ...(temYt ? { ytEstado: quando ? 'pendente' : null, ytVideoId: null, ytSessao: null, ytTentativas: 0, ytErro: null } : {}),
+    });
+    return { ok: true as const, ytVideoId, tkEntregue: tkSaiu(d.get('tkEstado')) };
+  });
+}
+
+/** Aprovado volta para PENDENTE_APROVACAO (sem data, sem YouTube). Devolve o vídeo do YouTube a apagar, se houver. */
+export async function voltarParaFila(db: Firestore, codigo: number): Promise<{ ok: true; ytVideoId: string | null; tkEntregue: boolean } | { ok: false; erro: string }> {
+  const ref = db.collection('itens').doc(String(codigo));
+  return db.runTransaction(async (t) => {
+    const d = await t.get(ref);
+    if (!d.exists || !aprovadoMovel(d.get('status'))) return { ok: false as const, erro: `O item ${codigo} não está aprovado esperando publicação.` };
+    if (d.get('ytEstado') === 'enviando') return { ok: false as const, erro: 'O vídeo está subindo para o YouTube agora. Tente daqui a 1 minuto.' };
+    if (d.get('tkEstado') === 'enviando') return { ok: false as const, erro: 'O vídeo está subindo para o TikTok agora. Tente daqui a 1 minuto.' };
+    const tkEntregue = tkSaiu(d.get('tkEstado'));
+    t.update(ref, { status: 'PENDENTE_APROVACAO', agendadoPara: null, atualizadoEm: new Date().toISOString(), ytEstado: null, ytVideoId: null, ytSessao: null, ...(tkEntregue ? {} : { tkEstado: null }) });
+    return { ok: true as const, ytVideoId: (d.get('ytVideoId') as string | undefined) ?? null, tkEntregue };
+  });
+}

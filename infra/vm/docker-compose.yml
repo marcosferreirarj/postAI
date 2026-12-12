@@ -1,0 +1,28 @@
+# /opt/kinamidia — projeto `kinamidia`, separado do compose do cotemais. Sem portas publicadas.
+#   docker compose -p kinamidia up -d --build   (via infra/scripts/deploy-processador.sh)
+name: kinamidia
+services:
+  processador:
+    build:
+      context: .
+      dockerfile: processador/Dockerfile
+    image: kinamidia-processador
+    container_name: kinamidia-processador
+    restart: unless-stopped
+    env_file: processador.env
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/kinamidia/credencial.json
+    volumes:
+      - ./segredos:/run/kinamidia:ro
+    networks: [kinamidia_net]
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2g
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: '3' }
+networks:
+  kinamidia_net:
+    name: kinamidia_net
