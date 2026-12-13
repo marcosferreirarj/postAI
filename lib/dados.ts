@@ -8,7 +8,7 @@ import 'server-only';
 import { cache } from 'react';
 import { dbAdmin } from '@/lib/firebase/admin';
 import { CATALOGO_PADRAO, custoDoUso, precoVigente, type PrecoModelo, type Uso } from '@/lib/catalogo';
-import { decidirItem as decidirNoBanco, reagendarItem, voltarParaFila } from '@/lib/aprovacao';
+import { decidirItem as decidirNoBanco, excluirItem as excluirNoBanco, reagendarItem, voltarParaFila } from '@/lib/aprovacao';
 import type { AcaoAprovacao, ModoAprovacao } from '@/lib/fluxo';
 import { MES_VAZIO, ORCAMENTO_PADRAO, competencia, mediaPorFormato, type ConfigOrcamento, type MesDeCusto } from '@/lib/orcamento';
 import { normalizarAutonomia, type Autonomia } from '@/lib/autonomia';
@@ -22,7 +22,7 @@ import { DURACAO_ALVO } from '@/lib/pipeline';
 import type { montarAgendamento } from '@/lib/agendador';
 import { baixarAvulso, liberarAvulso, reservarAvulso, tentarDeNovo as tentarDeNovoNoBanco } from '@/lib/gastos';
 import { notificar } from '@/lib/notificacoes';
-import { briefingDoItem, temaDaVez, tirarDaPauta } from '@/lib/pauta';
+import { briefingDoItem, corteTravaPauta, temaDaVez, tirarDaPauta } from '@/lib/pauta';
 import { FORMATOS_DA_FILA, itemNovo, type Agenda, type Fila, type Formato, type Ideia, type IdeiaPauta, type Item, type Perfil, type Print, type Tema } from '@/lib/tipos';
 
 type Colecao = 'temas' | 'agendas' | 'catalogoModelos' | 'ideias' | 'prints';
@@ -49,8 +49,11 @@ export const listarItens = cache(async (limite = 50): Promise<Item[]> => {
 });
 /** Assinatura dos itens em geração (código, status, etapa): muda a cada passo; '' quando nada gera. Lê só esses itens. */
 export const assinaturaGeracao = cache(async (): Promise<string> => {
-  const snap = await dbAdmin().collection('itens').where('status', 'in', ['RASCUNHO', 'GERANDO', 'REFAZER']).get();
-  return snap.docs.map((d) => `${d.get('codigo')}:${d.get('status')}:${d.get('etapa') ?? ''}`).sort().join(',');
+  const [snap, pautas] = await Promise.all([
+    dbAdmin().collection('itens').where('status', 'in', ['RASCUNHO', 'GERANDO', 'REFAZER']).get(),
+    dbAdmin().collection('temas').where('pautaGerandoEm', '>=', corteTravaPauta(new Date())).get(),
+  ]);
+  return [...snap.docs.map((d) => `${d.get('codigo')}:${d.get('status')}:${d.get('etapa') ?? ''}`), ...pautas.docs.map((d) => `pauta:${d.id}`)].sort().join(',');
 });
 export const lerPerfilCache = cache(() => lerPerfil());
 export const lerAutonomiaCache = cache(async (): Promise<Autonomia> => normalizarAutonomia((await dbAdmin().doc('config/autonomia').get()).data() as Partial<Autonomia> | undefined));
@@ -151,23 +154,6 @@ export async function agendarItem(a: Agendamento, feitoComIa: boolean): Promise<
 }
 
 /**
- * Cancela um AGENDADO (apaga o item). Devolve as chaves dos arquivos e o vídeo já enviado ao YouTube (para apagar lá),
- * `null` se já saiu da agenda, ou 'enviando' se o envio ao YouTube está no meio.
- */
-export async function cancelarAgendado(codigo: number): Promise<{ chaves: string[]; ytVideoId: string | null } | 'enviando' | 'gerandoCapa' | null> {
-  const db = dbAdmin();
-  const ref = db.collection('itens').doc(String(codigo));
-  return db.runTransaction(async (t) => {
-    const d = await t.get(ref);
-    if (d.get('status') !== 'AGENDADO') return null;
-    if (d.get('ytEstado') === 'enviando') return 'enviando';
-    if (d.get('capaEstado') === 'gerando') return 'gerandoCapa';
-    t.delete(ref);
-    return { chaves: ((d.get('arquivos') as Item['arquivos'] | undefined) ?? []).map((a) => a.chave), ytVideoId: (d.get('ytVideoId') as string | undefined) ?? null };
-  });
-}
-
-/**
  * Chamada de IA feita pelo painel (ideias, melhorar legenda): reserva antes, chama, troca a reserva pelo custo real.
  * Falha da chamada devolve a reserva. Os alertas de percentual saem pelo processador.
  */
@@ -202,6 +188,7 @@ export const decidirItem = (codigo: number, acao: AcaoAprovacao, comentario: str
   decidirNoBanco(dbAdmin(), codigo, acao, comentario, email, 'painel', modo, quando ?? null);
 export const reagendar = (codigo: number, quando: string | null) => reagendarItem(dbAdmin(), codigo, quando);
 export const devolverParaFila = (codigo: number) => voltarParaFila(dbAdmin(), codigo);
+export const apagarItem = (codigo: number) => excluirNoBanco(dbAdmin(), codigo);
 
 /** Legenda editada na aprovação: só enquanto o item espera a decisão. */
 export async function salvarLegendaItem(codigo: number, legenda: string): Promise<boolean> {

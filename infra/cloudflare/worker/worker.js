@@ -1,7 +1,7 @@
 /**
  * kinamidia-worker — só a borda pública (arquitetura "VM processa, Worker na borda"):
  *   PUT/DELETE /arquivos/<chave>   upload no R2, com `Bearer ARQUIVOS_SEGREDO` (usado pelo processador da VM)
- *   GET/HEAD   /m/<chave>?e=&s=    download por link assinado (a Meta busca a mídia aqui)
+ *   GET/HEAD   /m/<chave>?e=&s=    download por link assinado (a Meta busca a mídia aqui); `&baixar=<nome>` manda como anexo
  *   PUT        /up/envios/<arq>?e=&s= envio direto do navegador do painel (JPEG, MP4, MOV, WebM), por link assinado só para envio
  *   POST       /whatsapp/<segredo> webhook da Evolution → grava em `entradaWhatsapp`
  *   cron 15 min                    vigia: processador sem sinal há 15 min → e-mail pela Resend (uma vez por parada)
@@ -53,6 +53,9 @@ async function midia(req, env, resto, url) {
   const obj = req.method === 'HEAD' ? await env.MIDIA.head(chave) : await env.MIDIA.get(chave);
   if (!obj) return nada(404);
   const headers = { 'content-type': obj.httpMetadata?.contentType ?? 'application/octet-stream', 'content-length': String(obj.size), 'cache-control': 'private, max-age=300' };
+  // Fora da assinatura: só muda o nome do arquivo salvo, por isso só letras, números, _ e -.
+  const nome = url.searchParams.get('baixar')?.replace(/[^\w-]/g, '');
+  if (nome) headers['content-disposition'] = `attachment; filename="${nome}${chave.match(/\.\w+$/)?.[0] ?? ''}"`;
   return new Response(req.method === 'HEAD' ? null : obj.body, { status: 200, headers });
 }
 

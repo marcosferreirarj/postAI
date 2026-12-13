@@ -13,8 +13,8 @@ import { dbAdmin } from '@/lib/firebase/admin';
 import {
   agendarItem,
   alternarAtivo,
+  apagarItem,
   assinaturaGeracao,
-  cancelarAgendado,
   criar,
   decidirItem,
   devolverParaFila,
@@ -44,7 +44,7 @@ import { MAX_LEGENDA_IG } from '@/lib/hashtags';
 import { ESTIMATIVA_CAPA, ESTIMATIVA_POR_FORMATO, reais, reservar, validarOrcamento } from '@/lib/orcamento';
 import { MODELOS, gerarImagem, gerarJson, usarChaveGemini } from '@/processador/gemini';
 import { SCHEMA_ANALISE, SCHEMA_IDEIAS, SCHEMA_LEGENDA, SCHEMA_PAUTA, promptAnalise, promptReferencia, promptIdeias, promptMelhorarLegenda, promptPauta, resumoInsights, type SnapshotInsight } from '@/processador/prompts';
-import { ESTIMATIVA_PAUTA, IDEIAS_POR_PAUTA, editarPauta, juntarPauta, tituloDoItem } from '@/lib/pauta';
+import { ESTIMATIVA_PAUTA, IDEIAS_POR_PAUTA, editarPauta, juntarPauta, soltarPauta, tituloDoItem, travarPauta } from '@/lib/pauta';
 import { cifrar } from '@/lib/cripto';
 import { ANIMACAO_TIPOS, CHAVE_ANIMACAO, lerUsuarioIg, validarAnimacao, validarConfiguracoes, validarLogo, validarMarca, validarMolde } from '@/lib/perfil';
 import { MAX_SERIE } from '@/lib/capa';
@@ -58,7 +58,7 @@ import { urlAutorizacao as urlAutorizacaoTiktok } from '@/lib/tiktok';
 import { COOKIE_ESTADO_TK, credenciaisTiktok, urlRetornoTiktok } from '@/lib/tiktokPainel';
 import { lerChaves } from '@/lib/chavesPainel';
 import { formatoTiktokOk, segredoParaSalvar, testarChaveGemini, testarClienteGoogle } from '@/lib/chaves';
-import { FORMATOS, FORMATOS_DA_FILA, type Destino, type Fila, type Formato, type Ideia, type IdeiaPauta, type Tema } from '@/lib/tipos';
+import { FORMATOS, FORMATOS_DA_FILA, type Destino, type Fila, type Formato, type Ideia, type IdeiaPauta, type Item, type Tema } from '@/lib/tipos';
 
 type R<T = object> = ({ ok: true; msg?: string } & T) | { ok: false; erro: string };
 
@@ -162,10 +162,24 @@ export async function definirSerie(p: { id: string; serie: string }): Promise<R>
   return { ok: true, msg: serie ? `Série "${serie}": o próximo Reel sai com o #${(tema.serieEp ?? 0) + 1}.` : 'Selo tirado.' };
 }
 
-/** "Gerar pauta" (Gemini, ≈ R$ 0,08): 10 ideias no fim da pauta, sem repetir o que o tema já fez nem o que já está nela. */
+/** "Gerar pauta" (Gemini, ≈ R$ 0,10): 10 ideias no fim da pauta, sem repetir o que o tema já fez nem o que já está nela. */
 export async function gerarPauta(id: string): Promise<R> {
   await exigirSessao();
-  const tema = await lerTema(String(id));
+  const erro = await travarPauta(dbAdmin(), String(id), new Date());
+  if (erro) {
+    revalidarTudo(); // a tela que pediu de novo passa a mostrar a geração em andamento
+    return { ok: false, erro };
+  }
+  try {
+    return await gerarPautaTravada(String(id));
+  } finally {
+    // Tema apagado no meio ou Firestore fora: não esconde o resultado; a trava vence sozinha.
+    await soltarPauta(dbAdmin(), String(id)).catch(() => {});
+  }
+}
+
+async function gerarPautaTravada(id: string): Promise<R> {
+  const tema = await lerTema(id);
   if (!tema) return { ok: false, erro: 'Esse tema não existe mais.' };
   const [perfil, feitos] = await Promise.all([lerPerfil(), listarItensDoTema(tema.id)]);
   const jaSaiu = feitos.filter((i) => i.status !== 'ERRO').slice(0, 60).map(tituloDoItem).filter(Boolean);
@@ -581,29 +595,36 @@ export async function agendarPost(p: { formato: string; chaves: string[]; legend
 }
 
 /** "Melhorar com IA": reescreve a legenda no tom da marca (1 chamada ao Gemini, ~R$ 0,01). */
-export async function melhorarLegenda(texto: string, formato: string): Promise<R<{ legenda: string }>> {
+/** `codigo`: o post da legenda (Aprovações); sem ele, é um post avulso do agendador. */
+export async function melhorarLegenda(texto: string, formato: string, codigo?: number): Promise<R<{ legenda: string }>> {
   await exigirSessao();
   const base = String(texto ?? '').trim();
   if (!base) return { ok: false, erro: 'Escreva uma legenda ou uma ideia primeiro.' };
   if (base.length > 4000) return { ok: false, erro: 'Texto acima de 4.000 caracteres.' };
   const f = String(formato) === 'reel_omni' ? 'reel_hibrido' : String(formato);
   if (!ehFormatoAgendador(f)) return { ok: false, erro: 'Formato inválido.' };
-  const r = await comGastoPainel(0.06, 'legenda', MODELOS.texto, async () => gerarJson<{ legenda: string }>(promptMelhorarLegenda(base, f, await lerPerfil()), SCHEMA_LEGENDA));
+  if (codigo !== undefined && !codigoOk(codigo)) return { ok: false, erro: 'Pedido inválido.' };
+  const item = codigo === undefined ? undefined : ((await dbAdmin().doc(`itens/${codigo}`).get()).data() as Item | undefined);
+  const r = await comGastoPainel(0.06, 'legenda', MODELOS.texto, async () => gerarJson<{ legenda: string }>(promptMelhorarLegenda(base, f, await lerPerfil(), item), SCHEMA_LEGENDA));
   if (!r.ok) return { ok: false, erro: r.erro };
   revalidarTudo();
   const legenda = String(r.dados.legenda ?? '').trim();
   return legenda ? { ok: true, legenda } : { ok: false, erro: 'A IA devolveu legenda vazia. Tente de novo.' };
 }
 
-export async function cancelarAgendamento(codigo: number): Promise<R> {
+/** "Reprovar e excluir": tira o item da lista e apaga a mídia dele do R2. Não tem volta; o custo já pago fica no mês. */
+export async function excluirItem(codigo: number): Promise<R> {
   await exigirSessao();
-  const r = codigoOk(codigo) ? await cancelarAgendado(codigo) : null;
-  if (r === 'enviando') return { ok: false, erro: 'O vídeo está subindo para o YouTube agora. Tente daqui a 1 minuto.' };
-  if (r === 'gerandoCapa') return { ok: false, erro: 'A IA está gerando a capa agora. Tente daqui a 1 minuto.' };
-  if (!r) return { ok: false, erro: 'Só dá para excluir um item que ainda está agendado.' };
-  await Promise.all(r.chaves.map(apagarDoR2));
+  if (!codigoOk(codigo)) return { ok: false, erro: 'Pedido inválido.' };
+  const r = await apagarItem(codigo);
+  if (!r.ok) return r;
+  const ficaram = (await Promise.all(r.chaves.map(apagarDoR2))).filter((ok) => !ok).length;
   revalidarTudo();
-  const aviso = await apagarNoYoutube(codigo, r.ytVideoId);
+  const aviso =
+    (ficaram ? ` Atenção: ${ficaram} arquivo(s) podem ter ficado no R2 (o Worker não confirmou).` : '') +
+    (await apagarNoYoutube(codigo, r.ytVideoId)) +
+    (r.ytNoAr ? ' O Short já enviado continua no YouTube: apague no Studio se não quiser.' : '') +
+    (r.tkEntregue ? AVISO_TK : '');
   return { ok: true, msg: `#${codigo} excluído.${aviso}` };
 }
 
@@ -732,6 +753,14 @@ export async function salvarMarca(f: FormData) {
   await salvarPerfil({ ...marca, ...(logoMime ? { logoMime } : {}) });
   revalidarTudo();
   redirect(volta + '&msg=' + encodeURIComponent('Marca salva.'));
+}
+
+/** Tira a logo do perfil. O arquivo fica no R2 (a próxima logo o sobrescreve): o processador guarda o perfil por 60 s e falharia ao baixá-lo. */
+export async function removerLogo(): Promise<R> {
+  await exigirSessao();
+  await salvarPerfil({ logoMime: '' });
+  revalidarTudo();
+  return { ok: true, msg: 'Logo removida.' };
 }
 
 /** Aba "Molde do vídeo": personagem/cenário fixos e a frase que fecha toda narração. */

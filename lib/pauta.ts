@@ -1,12 +1,33 @@
 /** Pauta do tema: ideias em ordem que a agenda e o "Gerar agora" consomem, histórico do tema e a previsão da fila. Puro. */
 
+import type { Firestore } from 'firebase-admin/firestore';
 import { dataSp, diaDaSemana, instanteSp, somarDias } from './agenda.ts';
 import type { Agenda, Fila, IdeiaPauta, Item, Tema } from './tipos.ts';
 
 /** Ideias geradas por vez no "Gerar pauta". */
 export const IDEIAS_POR_PAUTA = 10;
-/** Reserva do "Gerar pauta" (10 ideias ≈ o dobro das 5 ideias soltas). */
-export const ESTIMATIVA_PAUTA = 0.08;
+/** Reserva do "Gerar pauta" (medido em 12/12/2026: R$ 0,07 imagem, R$ 0,081 carrossel). */
+export const ESTIMATIVA_PAUTA = 0.1;
+
+/** A função da Vercel morre em ~300 s: depois disso, quem travou não volta para soltar. */
+const TRAVA_PAUTA_MS = 5 * 60_000;
+/** Travas iniciadas antes deste instante já venceram. */
+export const corteTravaPauta = (agora: Date) => new Date(agora.getTime() - TRAVA_PAUTA_MS).toISOString();
+export const pautaGerando = (t: Pick<Tema, 'pautaGerandoEm'>, agora: Date) => (t.pautaGerandoEm ?? '') >= corteTravaPauta(agora);
+
+/** Uma geração paga por vez em cada tema, mesmo com a página recarregada ou em duas abas. Devolve o erro, ou null se travou. */
+export async function travarPauta(db: Firestore, id: string, agora: Date): Promise<string | null> {
+  const ref = db.collection('temas').doc(id);
+  return db.runTransaction(async (t) => {
+    const d = await t.get(ref);
+    if (!d.exists) return 'Esse tema não existe mais.';
+    if (pautaGerando(d.data() as Tema, agora)) return 'A pauta deste tema já está sendo gerada. As ideias aparecem aqui quando ficarem prontas.';
+    t.update(ref, { pautaGerandoEm: agora.toISOString() });
+    return null;
+  });
+}
+
+export const soltarPauta = (db: Firestore, id: string) => db.collection('temas').doc(id).update({ pautaGerandoEm: '' });
 
 /** Maior prioridade; empate: o usado há mais tempo (nunca usado primeiro). Despacho, "Gerar agora" e previsão. */
 export const temaDaVez = <T extends Pick<Tema, 'prioridade' | 'usadoEm'>>(temas: T[]): T | undefined =>
@@ -38,7 +59,7 @@ export function juntarPauta(pauta: IdeiaPauta[] | undefined, novas: IdeiaPauta[]
     const titulo = String(n?.titulo ?? '').trim().slice(0, 120);
     if (!titulo || vistas.has(chave(titulo))) continue;
     vistas.add(chave(titulo));
-    fim.push({ titulo, descricao: String(n.descricao ?? '').trim().slice(0, 400) });
+    fim.push({ titulo, descricao: String(n.descricao ?? '').trim().slice(0, 600) });
   }
   return fim;
 }

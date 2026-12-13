@@ -20,6 +20,7 @@ const ICONES = {
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   check: '<path d="M5 12l4.5 4.5L19 7"/>',
   up: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
+  down: '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
   more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',

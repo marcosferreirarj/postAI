@@ -5,7 +5,7 @@ import { FakeFirestore } from './fakeFirestore.mjs';
 import { usarBanco } from '../processador/firestore.ts';
 import { despacho } from '../processador/tarefas/despacho.ts';
 import { competencia } from '../lib/orcamento.ts';
-import { editarPauta, historicoDoTema, juntarPauta, preverFila, temaDaVez, tirarDaPauta, vagasFuturas } from '../lib/pauta.ts';
+import { editarPauta, historicoDoTema, juntarPauta, pautaGerando, preverFila, soltarPauta, temaDaVez, tirarDaPauta, travarPauta, vagasFuturas } from '../lib/pauta.ts';
 import { promptPauta, promptRoteiro } from '../processador/prompts.ts';
 
 const I = (titulo) => ({ titulo, descricao: `sobre ${titulo}` });
@@ -111,4 +111,35 @@ test('roteiro recebe o assunto da ideia e o "não repita"; pauta recebe o que sa
   const pp = promptPauta({ tema: 'Café', briefing: '', formato: 'carrossel', kit, jaSaiu: ['Coado'], pauta: ['Moka'] });
   assert.match(pp, /Já publicado neste tema:\n- Coado/);
   assert.match(pp, /Já está na pauta:\n- Moka/);
+});
+
+test('pauta: cada formato pede a ideia no seu molde, e a descrição com os 4 pontos não é cortada ao salvar', () => {
+  const kit = { tom: '', cta: '', clichesProibidos: '', paleta: '', sobreNegocio: '', corPrincipal: '#000', corTexto: '#fff', corDestaque: '#f00' };
+  const pp = (formato) => promptPauta({ tema: 'Café', briefing: '', formato, kit, jaSaiu: [], pauta: [] });
+  assert.match(pp('imagem'), /uma única foto/);
+  assert.match(pp('carrossel'), /capa \+ 4 lâminas/);
+  assert.match(pp('reel_hibrido'), /20 segundos/);
+  assert.match(pp('reel_omni'), /15 segundos/);
+  for (const f of ['imagem', 'carrossel']) assert.doesNotMatch(pp(f), /narração falada/);
+  for (const f of ['reel_hibrido', 'reel_omni']) assert.doesNotMatch(pp(f), /lâminas/);
+  const descricao = 'x'.repeat(500);
+  assert.equal(juntarPauta([], [{ titulo: 'a', descricao }])[0].descricao, descricao);
+});
+
+test('trava da pauta: o segundo pedido do mesmo tema é recusado; soltar ou 5 min liberam; outro tema não espera', async () => {
+  const db = new FakeFirestore();
+  await db.doc('temas/t1').set({ tema: 'Café' });
+  await db.doc('temas/t2').set({ tema: 'Chá' });
+  const em = (min) => new Date(Date.UTC(2026, 11, 12, 19, min));
+  assert.equal(await travarPauta(db, 't1', em(0)), null);
+  assert.match(await travarPauta(db, 't1', em(1)), /já está sendo gerada/);
+  assert.equal(await travarPauta(db, 't2', em(1)), null);
+  assert.equal(pautaGerando(db.ler('temas/t1'), em(1)), true);
+  await soltarPauta(db, 't1');
+  assert.equal(pautaGerando(db.ler('temas/t1'), em(1)), false);
+  assert.equal(await travarPauta(db, 't1', em(2)), null);
+  // O servidor morreu no meio da geração e não soltou: a trava vence sozinha.
+  assert.equal(pautaGerando(db.ler('temas/t1'), em(8)), false);
+  assert.equal(await travarPauta(db, 't1', em(8)), null);
+  assert.match(await travarPauta(db, 'nao-existe', em(0)), /não existe/);
 });

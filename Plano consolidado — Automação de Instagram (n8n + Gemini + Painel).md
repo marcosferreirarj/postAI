@@ -124,7 +124,7 @@ As especificações abaixo saíram do teste com 3 vídeos e entram no processado
 | Ken Burns | Zoom de 6–7% por cena, alternando aproximar e afastar; `scale` com `eval=frame` + `crop` |
 | Legenda | ASS, Inter Display Black, tamanho 78, contorno 7, MarginV 420; blocos de até 3 palavras, palavra falada em amarelo, "pop" na primeira do bloco |
 | Cortes | Alinhados ao início de cada frase, pelo tempo de cada palavra |
-| Áudio | Narração 1.0; ambiente do Omni 0.25; fade-out de 0,3 s |
+| Áudio | Só a narração, com fade-out de 0,3 s; o áudio do Omni não entra (ele inventa fala) |
 | Abertura híbrida | Clipe de 6 s no Omni; usar o trecho final (personagem olhando para a câmera) |
 | Roteiro | ≈ 2,7 palavras por segundo da duração alvo; `atempo` só como ajuste fino, até 1,15 |
 | Tempo de render | Menos de 1 min por Reel com 2 núcleos |

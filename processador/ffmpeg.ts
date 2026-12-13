@@ -162,8 +162,6 @@ export interface Reel {
   cenas: { quadro: string; duracao: number }[];
   /** Duração final em segundos (narração + 0,3 s). */
   duracao: number;
-  /** O clipe do Omni tem faixa de áudio. */
-  ambiente: boolean;
   saida: string;
   /** Arquivo da logo; usada no vídeo todo (`logoTodo`) e/ou na tela final. */
   logo?: string;
@@ -223,14 +221,8 @@ export function argsReel(e: Reel): string[] {
     v = '[vfim]';
   }
   const tempo = e.atempo > 1 ? `atempo=${Number(e.atempo.toFixed(4))},` : '';
-  f.push(`[1:a]${tempo}volume=1.0[nar]`);
-  let voz = '[nar]';
-  if (e.ambiente) {
-    f.push(`[0:a]${e.hibrido ? `atrim=duration=${ABERTURA_S},asetpts=PTS-STARTPTS,` : ''}volume=0.25[amb]`);
-    f.push('[nar][amb]amix=inputs=2:duration=first:normalize=0[mix]');
-    voz = '[mix]';
-  }
-  f.push(`${voz}apad,afade=t=out:st=${(e.duracao - 0.3).toFixed(2)}:d=0.3[aout]`);
+  // Só a narração: o áudio do clipe fica de fora, porque o Omni põe o personagem para falar mesmo com o pedido proibindo.
+  f.push(`[1:a]${tempo}apad,afade=t=out:st=${(e.duracao - 0.3).toFixed(2)}:d=0.3[aout]`);
   return [
     ...entradas,
     '-filter_complex', f.join(';'),
@@ -246,16 +238,6 @@ export const montarReel = (e: Reel) => rodarFfmpeg(argsReel(e)).then(() => undef
 /** Um quadro JPEG do vídeo no instante `t`. */
 export const extrairQuadro = (video: string, t: number, saida: string) =>
   rodarFfmpeg(['-ss', t.toFixed(2), '-i', video, '-frames:v', '1', '-q:v', '2', saida]).then(() => undefined);
-
-/** O vídeo tem faixa de áudio? (ffmpeg -i lista os streams no stderr e sai com erro.) */
-export async function temAudio(video: string): Promise<boolean> {
-  try {
-    await rodarFfmpeg(['-i', video, '-map', '0:a:0', '-t', '0.1', '-f', 'null', '-']);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** O que o FFmpeg conta de um vídeo (stderr de `ffmpeg -i`). */
 export interface Sonda {

@@ -7,7 +7,7 @@
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { proximaVaga } from './agenda.ts';
 import { aprovadoMovel, decidir, destinoAprovado, type AcaoAprovacao, type ModoAprovacao } from './fluxo.ts';
-import { destinosDe, type Agenda, type Destino, type Fila, type Status } from './tipos.ts';
+import { destinosDe, type Agenda, type Destino, type Fila, type Item, type Status } from './tipos.ts';
 
 /** Rascunho do TikTok já saiu (ou está saindo do processamento): não volta nem sai de novo. */
 const tkSaiu = (estado: unknown) => estado === 'processando' || estado === 'entregue';
@@ -99,5 +99,41 @@ export async function voltarParaFila(db: Firestore, codigo: number): Promise<{ o
     const tkEntregue = tkSaiu(d.get('tkEstado'));
     t.update(ref, { status: 'PENDENTE_APROVACAO', agendadoPara: null, atualizadoEm: new Date().toISOString(), ytEstado: null, ytVideoId: null, ytSessao: null, ...(tkEntregue ? {} : { tkEstado: null }) });
     return { ok: true as const, ytVideoId: (d.get('ytVideoId') as string | undefined) ?? null, tkEntregue };
+  });
+}
+
+/** Tudo o que o pipeline grava no R2 para o item: os intermediários (clipe, narração, fotos) não estão em `arquivos`. */
+// shortcut: nomes fixos até 10 lâminas (hoje são 4); chave nova no processador entra aqui também.
+function midiaDoItem(id: string, arquivos: Item['arquivos'] = []): string[] {
+  const n = Array.from({ length: 10 }, (_, i) => i + 1);
+  return [
+    ...new Set([
+      ...arquivos.map((a) => a.chave),
+      `audios/${id}/narracao.wav`,
+      `imagens/${id}/previa.html`,
+      ...['omni', 'reel'].map((x) => `videos/${id}/${x}.mp4`),
+      ...['capa', 'capa-reel', ...n.map((i) => `foto-${i}`), ...n.map((i) => `lamina-${i}`)].map((x) => `imagens/${id}/${x}.jpg`),
+    ]),
+  ];
+}
+
+/**
+ * Reprova e exclui: apaga o documento e devolve as chaves do R2 para quem chama apagar. Gerando ou publicando não:
+ * o processador está no meio do item. `ytVideoId`: Short agendado, a apagar no YouTube; `ytNoAr`: já saiu, fica no canal.
+ */
+export async function excluirItem(db: Firestore, codigo: number): Promise<{ ok: true; chaves: string[]; ytVideoId: string | null; ytNoAr: boolean; tkEntregue: boolean } | { ok: false; erro: string }> {
+  const ref = db.collection('itens').doc(String(codigo));
+  return db.runTransaction(async (t) => {
+    const d = await t.get(ref);
+    if (!d.exists) return { ok: false as const, erro: `O item ${codigo} não existe mais.` };
+    const status = d.get('status') as Status;
+    if (!aprovadoMovel(status) && !['PENDENTE_APROVACAO', 'ERRO', 'DESCARTADO'].includes(status)) return { ok: false as const, erro: `O item ${codigo} está gerando, publicando ou já saiu: não dá para excluir.` };
+    if (d.get('ytEstado') === 'enviando') return { ok: false as const, erro: 'O vídeo está subindo para o YouTube agora. Tente daqui a 1 minuto.' };
+    if (d.get('tkEstado') === 'enviando') return { ok: false as const, erro: 'O vídeo está subindo para o TikTok agora. Tente daqui a 1 minuto.' };
+    if (d.get('capaEstado') === 'gerando') return { ok: false as const, erro: 'A IA está gerando a capa agora. Tente daqui a 1 minuto.' };
+    t.delete(ref);
+    const yt = (d.get('ytVideoId') as string | undefined) ?? null;
+    const agendado = status === 'AGENDADO';
+    return { ok: true as const, chaves: midiaDoItem(String(codigo), d.get('arquivos') as Item['arquivos'] | undefined), ytVideoId: agendado ? yt : null, ytNoAr: !!yt && !agendado, tkEntregue: tkSaiu(d.get('tkEstado')) };
   });
 }

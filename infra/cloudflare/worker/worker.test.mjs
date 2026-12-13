@@ -51,6 +51,10 @@ test('GET /m serve só com link válido', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('content-type'), 'image/jpeg');
   assert.equal(await r.text(), 'jpeg!');
+  assert.equal(r.headers.get('content-disposition'), null, 'a Meta e as miniaturas recebem sem anexo');
+  const anexo = await worker.fetch(req(`${ok.pathname}${ok.search}&baixar=${encodeURIComponent('postAI-1-1"\r\n;x')}`), e);
+  assert.equal(anexo.headers.get('content-disposition'), 'attachment; filename="postAI-1-1x.jpg"');
+  assert.equal((await worker.fetch(req(`${ok.pathname}?baixar=a`), e)).status, 403, 'baixar não dispensa a assinatura');
   const h = await worker.fetch(req(ok.pathname + ok.search, { method: 'HEAD' }), e);
   assert.equal(h.status, 200);
   assert.equal(h.headers.get('content-length'), '5');

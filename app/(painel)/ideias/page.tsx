@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { despachadas, lerPerfilCache, listarAgendas, listarCampeoes, listarIdeias, listarItens, listarPrintsCache, listarTemasCache } from '@/lib/dados';
 import { linkPrevia } from '@/lib/midiaPainel';
-import { preverFila, vagasFuturas } from '@/lib/pauta';
+import { pautaGerando, preverFila, vagasFuturas } from '@/lib/pauta';
 import { Cabecalho } from '../ui';
 import { Fila, JaSaiu } from './Fila';
 import { Ideias } from './Ideias';
@@ -76,7 +76,7 @@ export default async function PaginaIdeias({ searchParams }: { searchParams: Pro
     return (
       <main>
         {cab}
-        <Temas temas={temas} conectado={{ youtube: !!perfil.ytRefreshCifrado, tiktok: !!perfil.tkRefreshCifrado }} prints={prints} />
+        <Temas temas={temas} gerando={temas.filter((t) => pautaGerando(t, new Date())).map((t) => t.id)} conectado={{ youtube: !!perfil.ytRefreshCifrado, tiktok: !!perfil.tkRefreshCifrado }} prints={prints} />
       </main>
     );
   }

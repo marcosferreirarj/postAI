@@ -2,7 +2,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gerarAss } from '../../lib/legendas.ts';
+import { comRoteiro, gerarAss } from '../../lib/legendas.ts';
 import { DURACAO_ALVO, MAX_REESCRITAS, MAX_TENTATIVAS, decidirOmni, type Etapa } from '../../lib/pipeline.ts';
 import { fatorAtempo, orcamentoDePalavras } from '../../lib/roteiro.ts';
 import { textoNarracao } from '../../lib/versoes.ts';
@@ -14,7 +14,7 @@ import { capaFixa, gerarCapa } from '../capa.ts';
 import { proximoSelo } from '../../lib/capa.ts';
 import { registrarCusto } from '../custos.ts';
 import { cenasComPrint } from '../../lib/prints.ts';
-import { ABERTURA_S, argsAnimacao, cenaComPrint, sondarVideo, cenasDoReel, hexFfmpeg, duracaoWav, extrairQuadro, montarReel, rodarFfmpeg, temAudio } from '../ffmpeg.ts';
+import { ABERTURA_S, argsAnimacao, cenaComPrint, sondarVideo, cenasDoReel, hexFfmpeg, duracaoWav, extrairQuadro, montarReel, rodarFfmpeg } from '../ffmpeg.ts';
 import { agoraIso, db } from '../firestore.ts';
 import { MODELOS, exigir, gerarFala, omniConsultar, omniIniciar } from '../gemini.ts';
 import { lerPrints, logoEmArquivo, logoPara, printEmArquivo, referenciasPara } from '../marca.ts';
@@ -106,7 +106,9 @@ const render: Executor = async ({ item, perfil }) => {
     // Tempos das palavras já na velocidade final (mesmo atempo do Reel).
     const nar16 = join(dir, 'narracao16.wav');
     await rodarFfmpeg(['-i', narracao, ...(atempo > 1 ? ['-af', `atempo=${atempo}`] : []), '-ar', '16000', '-ac', '1', nar16]);
-    const palavras = await alinhar(nar16);
+    // O texto é o da versão narrada, mesmo que o dono tenha escolhido a outra no meio da geração.
+    const { texto } = textoNarracao({ ...item, versaoEscolhida: item.versaoNarrada ? { letra: item.versaoNarrada } : null });
+    const palavras = comRoteiro(await alinhar(nar16), texto);
     const ass = join(dir, 'legenda.ass');
     await writeFile(ass, gerarAss(palavras, perfil.corDestaque));
     const cenas = hibrido ? cenasDoReel(palavras, ABERTURA_S, duracao) : [];
@@ -135,7 +137,7 @@ const render: Executor = async ({ item, perfil }) => {
     const arqSelo = join(dir, 'selo.txt');
     if (selo) await writeFile(arqSelo, selo);
     const cores = { fundo: hexFfmpeg(perfil.corPrincipal), texto: hexFfmpeg(perfil.corTexto) };
-    await montarReel({ omni, narracao, ass, atempo, hibrido, cenas: quadros, duracao, ambiente: await temAudio(omni), saida, ...marca, ...(selo ? { selo: { arquivo: arqSelo, ...cores } } : {}) });
+    await montarReel({ omni, narracao, ass, atempo, hibrido, cenas: quadros, duracao, saida, ...marca, ...(selo ? { selo: { arquivo: arqSelo, ...cores } } : {}) });
     let final = saida;
     if (comAnim) {
       const arq = join(dir, `animacao.${perfil.animacaoChave.split('.').pop()}`);

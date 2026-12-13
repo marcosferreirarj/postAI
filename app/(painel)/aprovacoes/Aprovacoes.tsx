@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { juntarHashtags, MAX_LEGENDA_IG, separarHashtags } from '@/lib/hashtags';
 import { MAX_REESCRITAS, NOTA_MINIMA } from '@/lib/pipeline';
 import { FORMATOS, type Formato, type Item } from '@/lib/tipos';
-import { aprovar, cancelarAgendamento, melhorarLegenda, refazer, salvarLegenda, tentarItemDeNovo, voltarParaFila } from '../acoes';
+import { aprovar, excluirItem, melhorarLegenda, refazer, salvarLegenda, tentarItemDeNovo, voltarParaFila } from '../acoes';
 import { desfazerAcao, escolherVersao } from '../acoesPiloto';
 import { avisar, toast } from '../Avisos';
 import { BotaoGerar } from '../Casca';
@@ -221,6 +221,8 @@ function Detalhe({ it, aoDecidir }: { it: ItemTela; aoDecidir: () => void }) {
       if (avisar(await f())) depois?.();
     });
 
+  const excluir = () => confirm(`Excluir o item #${it.codigo} e toda a mídia dele? Não dá para desfazer.`) && fazer(() => excluirItem(it.codigo), aoDecidir);
+
   function decidirAprovar() {
     if (modo === 'data' && !quando) {
       toast('Escolha a data e a hora.', { bad: true });
@@ -368,7 +370,7 @@ function Detalhe({ it, aoDecidir }: { it: ItemTela; aoDecidir: () => void }) {
               disabled={pendente}
               onClick={() =>
                 iniciar(async () => {
-                  const r = await melhorarLegenda(leg, it.formato);
+                  const r = await melhorarLegenda(leg, it.formato, it.codigo);
                   if (avisar(r.ok ? { ok: true, msg: 'Legenda melhorada.' } : r) && r.ok) guardar(r.legenda);
                 })
               }
@@ -448,11 +450,15 @@ function Detalhe({ it, aoDecidir }: { it: ItemTela; aoDecidir: () => void }) {
                 </select>
               </label>
               {modo === 'data' && <input type="datetime-local" id="quando" value={quando} onChange={(e) => setQuando(e.target.value)} aria-label="Data e hora da publicação" style={{ width: 'auto' }} />}
-              <span style={{ flex: 1 }} />
-              <button type="button" id="btn-aprovar" className="btn" disabled={pendente || (!!it.versoes?.length && !it.versaoEscolhida)} title={it.versoes?.length && !it.versaoEscolhida ? 'Escolha a versão A ou B antes' : undefined} onClick={decidirAprovar} style={{ minHeight: 46, padding: '0 24px' }}>
-                {pendente ? <span className="spin" /> : <Icone n="check" s={16} />}
-                Aprovar
-              </button>
+              <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
+                <button type="button" className="btn2" disabled={pendente} onClick={excluir} style={{ minHeight: 46, padding: '0 12px', color: 'var(--bad)' }}>
+                  Reprovar e excluir
+                </button>
+                <button type="button" id="btn-aprovar" className="btn" disabled={pendente || (!!it.versoes?.length && !it.versaoEscolhida)} title={it.versoes?.length && !it.versaoEscolhida ? 'Escolha a versão A ou B antes' : undefined} onClick={decidirAprovar} style={{ minHeight: 46, padding: '0 20px' }}>
+                  {pendente ? <span className="spin" /> : <Icone n="check" s={16} />}
+                  Aprovar
+                </button>
+              </div>
             </div>
           </>
         ) : s.gerando ? (
@@ -482,8 +488,8 @@ function Detalhe({ it, aoDecidir }: { it: ItemTela; aoDecidir: () => void }) {
                 </button>
               </>
             )}
-            {it.status === 'AGENDADO' && (
-              <button type="button" className="btn2" disabled={pendente} onClick={() => confirm(`Excluir o item #${it.codigo} e os arquivos dele?`) && fazer(() => cancelarAgendamento(it.codigo), aoDecidir)}>
+            {['AGENDADO', 'APROVADO', 'ERRO', 'DESCARTADO'].includes(it.status) && (
+              <button type="button" className="btn2" disabled={pendente} onClick={excluir} style={{ color: 'var(--bad)' }}>
                 Excluir
               </button>
             )}

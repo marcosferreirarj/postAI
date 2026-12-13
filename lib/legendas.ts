@@ -1,9 +1,63 @@
 /** Legendas queimadas no Reel (ASS, 1080×1920): blocos de até 3 palavras, palavra falada em amarelo. Puro. */
 
+import { normal } from './roteiro.ts';
+
 export interface Palavra {
   texto: string;
   inicio: number;
   fim: number;
+}
+
+/**
+ * Palavras do roteiro com os tempos do whisper, que erra palavras ("um mais distante"). As iguais (maior subsequência
+ * comum) herdam o tempo; as do meio dividem o trecho ouvido entre elas. Menos da metade igual: devolve o que foi ouvido.
+ */
+export function comRoteiro(ouvidas: Palavra[], roteiro: string): Palavra[] {
+  const ditas = roteiro.split(/\s+/).filter((t) => normal(t));
+  const a = ditas.map(normal);
+  const b = ouvidas.map((p) => normal(p.texto));
+  const n = a.map(() => b.map(() => 0));
+  const em = (i: number, j: number) => n[i]?.[j] ?? 0;
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) n[i]![j] = a[i] === b[j] ? em(i + 1, j + 1) + 1 : Math.max(em(i + 1, j), em(i, j + 1));
+  if (em(0, 0) < a.length / 2) return ouvidas;
+
+  const saida: Palavra[] = [];
+  let i = 0;
+  let j = 0;
+  /** Fecha o trecho sem par até (ate, ateB), dividindo o tempo pelo tamanho das palavras. */
+  const fechar = (ate: number, ateB: number) => {
+    if (i < ate) {
+      const nada = j === ateB;
+      // O whisper pulou a palavra: ela divide o tempo da anterior (ou entra antes da primeira).
+      const ant = nada ? saida.pop() : undefined;
+      if (ant) i--;
+      const inicio = nada ? (ant?.inicio ?? 0) : ouvidas[j]!.inicio;
+      const fim = nada ? (ouvidas[ateB]?.inicio ?? ant?.fim ?? 0) : ouvidas[ateB - 1]!.fim;
+      const grupo = ditas.slice(i, ate);
+      const total = grupo.join('').length;
+      let antes = 0;
+      for (const texto of grupo) {
+        const de = inicio + ((fim - inicio) * antes) / total;
+        antes += texto.length;
+        saida.push({ texto, inicio: de, fim: inicio + ((fim - inicio) * antes) / total });
+      }
+    }
+    i = ate;
+    j = ateB;
+  };
+  let x = 0;
+  let y = 0;
+  while (x < a.length && y < b.length) {
+    if (a[x] === b[y]) {
+      fechar(x, y);
+      saida.push({ ...ouvidas[y]!, texto: ditas[x]! });
+      i = ++x;
+      j = ++y;
+    } else if (em(x + 1, y) >= em(x, y + 1)) x++;
+    else y++;
+  }
+  fechar(a.length, b.length);
+  return saida;
 }
 
 /** Segundos → "H:MM:SS.cc". */

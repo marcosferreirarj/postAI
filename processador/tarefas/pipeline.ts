@@ -25,7 +25,7 @@ import { join } from 'node:path';
 import { paraJpeg } from '../ffmpeg.ts';
 import { agoraIso, db } from '../firestore.ts';
 import { MODELOS, exigir, gerarImagem, gerarJson } from '../gemini.ts';
-import { baixarArquivo, enviarArquivo, linkPublico } from '../midia.ts';
+import { baixarArquivo, enviarArquivo, linkDoPronto } from '../midia.ts';
 import { lerPrints, logoEmArquivo, logoPara, printEmArquivo } from '../marca.ts';
 import { completarTelas, completarTopicos, primeiroPrint, printsValidos } from '../../lib/prints.ts';
 import { lerPerfil } from '../perfil.ts';
@@ -251,8 +251,6 @@ const laminas: Executor = async ({ item, perfil }) => {
 
 const EXECUTORES: Partial<Record<Etapa, Executor>> = { roteiro, rubrica, imagem, laminas, ...ETAPAS_VIDEO };
 
-const SETE_DIAS = 7 * 86_400;
-
 /** Mensagem de "pronto" no WhatsApp: com duas versões, o começo de cada uma e como escolher. */
 export function mensagemPronto(item: Item, link: string): string {
   const cab = `Item ${item.id} pronto (${item.formato}${item.nota !== null ? `, nota ${item.nota}` : ''})`;
@@ -298,12 +296,10 @@ async function concluir(item: Item, campos: Partial<Item>): Promise<void> {
     await avisar(auto.texto);
     return;
   }
-  const principal = final.arquivos.find((a) => a.tipo === 'video') ?? final.arquivos[0];
-  const link = principal ? await linkPublico(principal.chave, SETE_DIAS) : '(sem arquivo)';
   const nota = final.nota !== null ? `Nota ${String(final.nota).replace('.', ',')} · ` : '';
   const escolha = final.versoes?.length && !final.versaoEscolhida ? 'Escolha a versão · ' : '';
   await notificar(db(), { tipo: 'esperando', titulo: `#${item.id} esperando você`, texto: `${escolha}${nota}${item.formato} · ${final.legenda.split('\n')[0]!.slice(0, 120)}`, link: `/aprovacoes?item=${item.id}`, chave: `esperando_item_${item.id}_${Date.now()}` });
-  await avisar(mensagemPronto(final, link));
+  await avisar(mensagemPronto(final, await linkDoPronto(final)));
 }
 
 async function executar(item: Item, perfil: Perfil): Promise<string> {

@@ -5,6 +5,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import type { ItemTela } from '../aprovacoes/Aprovacoes';
+import { Modal } from '../Modal';
 import { Cabecalho, ChipStatus, FMT, Icone, dinheiro, nf, titulo } from '../ui';
 
 const FILTROS = [
@@ -18,10 +19,14 @@ type Filtro = (typeof FILTROS)[number][0];
 const criado = (iso: string) =>
   new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
 
+type Midia = { i: ItemTela; m: ItemTela['midias'][number]; k: number };
+const rotulo = ({ i, k }: Midia) => `#${i.codigo} · ${i.formato === 'carrossel' ? `Lâmina ${k + 1}` : FMT[i.formato].n}`;
+
 export function Biblioteca({ itens, children }: { itens: ItemTela[]; children: ReactNode }) {
   const router = useRouter();
   const [q, setQ] = useState('');
   const [mf, setMf] = useState<Filtro>('todas');
+  const [vista, setVista] = useState<Midia | null>(null);
   const abrir = (codigo: number) => router.push(`/aprovacoes?item=${codigo}`);
   const midias = itens
     .flatMap((i) => i.midias.map((m, k) => ({ i, m, k })))
@@ -52,7 +57,7 @@ export function Biblioteca({ itens, children }: { itens: ItemTela[]; children: R
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(140px,1fr))', gap: 12 }}>
                 {midias.map(({ i, m, k }) => (
                   <figure key={m.url} style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <button type="button" onClick={() => abrir(i.codigo)} style={{ padding: 0, border: 0, background: 'none', cursor: 'pointer', position: 'relative' }} aria-label={`Abrir o item ${i.codigo}`}>
+                    <button type="button" onClick={() => setVista({ i, m, k })} style={{ padding: 0, border: 0, background: 'none', cursor: 'pointer', position: 'relative' }} aria-label={`Ver a mídia ${rotulo({ i, m, k })}`}>
                       {m.video ? (
                         <video src={`${m.url}#t=0.5`} preload="metadata" muted playsInline style={{ width: '100%', aspectRatio: '4/5', objectFit: 'cover', borderRadius: 10, display: 'block', background: 'var(--sf2)' }} />
                       ) : (
@@ -66,9 +71,7 @@ export function Biblioteca({ itens, children }: { itens: ItemTela[]; children: R
                         </span>
                       )}
                     </button>
-                    <figcaption className="xs mu">
-                      #{i.codigo} · {i.formato === 'carrossel' ? `Lâmina ${k + 1}` : FMT[i.formato].n}
-                    </figcaption>
+                    <figcaption className="xs mu">{rotulo({ i, m, k })}</figcaption>
                   </figure>
                 ))}
               </div>
@@ -134,6 +137,32 @@ export function Biblioteca({ itens, children }: { itens: ItemTela[]; children: R
         </div>
         {children}
       </div>
+      <Modal aberto={!!vista} onFechar={() => setVista(null)} rotulo="Mídia">
+        {vista && (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ minWidth: 0 }}>
+                <h2>{titulo(vista.i)}</h2>
+                <span className="small mu">{rotulo(vista)}</span>
+              </div>
+              {/* Aba nova: com o link vencido (1 h), o erro não toma o lugar do painel. */}
+              <a className="btn sm" style={{ marginLeft: 'auto' }} href={`${vista.m.url}&baixar=postAI-${vista.i.codigo}-${vista.k + 1}`} target="_blank" rel="noreferrer">
+                <Icone n="down" s={16} />
+                Baixar
+              </a>
+              <button type="button" className="btn2 sm" onClick={() => setVista(null)} aria-label="Fechar">
+                <Icone n="x" s={16} />
+              </button>
+            </div>
+            {vista.m.video ? (
+              <video src={vista.m.url} controls autoPlay playsInline aria-label={`Vídeo ${rotulo(vista)}`} style={{ width: '100%', height: '70vh', objectFit: 'contain', borderRadius: 10, background: '#000' }} />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element -- link assinado do R2
+              <img src={vista.m.url} alt={(vista.k === 0 && vista.i.textoAlt) || `Mídia ${rotulo(vista)}`} style={{ width: '100%', maxHeight: '70vh', objectFit: 'contain', borderRadius: 10 }} />
+            )}
+          </>
+        )}
+      </Modal>
     </main>
   );
 }

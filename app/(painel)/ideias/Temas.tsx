@@ -4,7 +4,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState, useTransition } from 'react';
+import { useEffect, useEffectEvent, useState, useTransition } from 'react';
 import { ESTIMATIVA_PAUTA, IDEIAS_POR_PAUTA } from '@/lib/pauta';
 import { destinosDe, FORMATOS, type Destino, type Formato, type Tema } from '@/lib/tipos';
 import { SeletorPrints, type PrintResumo } from '../SeletorPrints';
@@ -15,11 +15,13 @@ import { AnexoReferencia, custoReferencia, montarReferencia } from './AnexoRefer
 import { avisar } from '../Avisos';
 import { FMT, Icone, NOME_DESTINO, PublicarEm, dinheiro } from '../ui';
 
-export function Temas({ temas, conectado, prints }: { temas: Tema[]; conectado: Partial<Record<Destino, boolean>>; prints: PrintResumo[] }) {
+export function Temas({ temas, gerando, conectado, prints }: { temas: Tema[]; /** Ids dos temas com a pauta em geração no servidor. */ gerando: string[]; conectado: Partial<Record<Destino, boolean>>; prints: PrintResumo[] }) {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
+  const [emTransicao, iniciar] = useTransition();
   const [novo, setNovo] = useState({ tema: '', briefing: '', formato: 'imagem' as Formato, prioridade: 3, destinos: ['instagram'] as Destino[], prints: [] as string[], pauta: true, serie: '' });
   const [gerandoPauta, setGerandoPauta] = useState('');
+  const [pautaDoNovo, setPautaDoNovo] = useState('');
+  const pendente = emTransicao || !!gerandoPauta || !!pautaDoNovo;
   const [referencia, setReferencia] = useState<File | null>(null);
   const [analisando, setAnalisando] = useState(false);
   const video = FMT[novo.formato].fila === 'video';
@@ -43,12 +45,28 @@ export function Temas({ temas, conectado, prints }: { temas: Tema[]; conectado: 
     });
   };
 
-  const pedirPauta = (id: string) =>
-    iniciar(async () => {
-      setGerandoPauta(id);
+  // Fora da transição: dentro dela o "Gerando…" só apareceria no fim, e os links do painel ficariam presos até lá.
+  const pedirPauta = async (id: string) => {
+    setGerandoPauta(id);
+    try {
       avisar(await gerarPauta(id), { label: 'Abrir pauta', fn: () => router.push(`/ideias/${id}`) });
+    } catch (e) {
+      avisar({ ok: false, erro: e instanceof Error ? e.message : String(e) });
+    } finally {
       setGerandoPauta('');
-    });
+    }
+  };
+
+  // A pauta do tema novo só é pedida com ele já na lista: o Next só atualiza a tela quando a fila de
+  // Server Actions esvazia, e pedir logo após criar escondia o tema até a IA terminar.
+  const novoNaLista = !!pautaDoNovo && temas.some((t) => t.id === pautaDoNovo);
+  const pedirPautaDoNovo = useEffectEvent(() => {
+    setPautaDoNovo('');
+    void pedirPauta(pautaDoNovo);
+  });
+  useEffect(() => {
+    if (novoNaLista) pedirPautaDoNovo();
+  }, [novoNaLista]);
 
   return (
     <div className="row">
@@ -57,6 +75,7 @@ export function Temas({ temas, conectado, prints }: { temas: Tema[]; conectado: 
         {temas.length ? (
           temas.map((t) => {
             const pauta = t.pauta ?? [];
+            const gerandoEste = gerandoPauta === t.id || gerando.includes(t.id);
             return (
               <div key={t.id} className="it" style={{ padding: 12, flexWrap: 'wrap', opacity: t.ativo ? 1 : 0.6 }}>
                 <div style={{ flex: '1 1 220px', display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -71,11 +90,11 @@ export function Temas({ temas, conectado, prints }: { temas: Tema[]; conectado: 
                     {pauta.length ? `${pauta.length} ${pauta.length === 1 ? 'ideia' : 'ideias'} na pauta · próxima: ${pauta[0]!.titulo}` : 'Pauta vazia: sai no modo livre'}
                   </span>
                 </div>
-                <button type="button" className="btn2 sm" disabled={pendente} onClick={() => pedirPauta(t.id)} title={`≈ ${dinheiro(ESTIMATIVA_PAUTA)}`}>
-                  {gerandoPauta === t.id ? (
+                <button type="button" className="btn2 sm" disabled={pendente || gerandoEste} onClick={() => pedirPauta(t.id)} title={`≈ ${dinheiro(ESTIMATIVA_PAUTA)}`}>
+                  {gerandoEste ? (
                     <>
                       <span className="spin" />
-                      Pensando…
+                      Gerando pauta…
                     </>
                   ) : (
                     <>
@@ -136,12 +155,7 @@ export function Temas({ temas, conectado, prints }: { temas: Tema[]; conectado: 
             const r = await criarTema({ tema: novo.tema, briefing: novo.briefing, formato: novo.formato, prioridade: novo.prioridade, destinos: video ? novo.destinos : ['instagram'], prints: novo.formato === 'reel_omni' ? [] : novo.prints, serie: video ? novo.serie : '' });
             if (!avisar(r)) return;
             setNovo({ ...novo, tema: '', briefing: '', prints: [], serie: '' });
-            if (novo.pauta && r.ok && r.id) {
-              const id = r.id;
-              setGerandoPauta(id);
-              avisar(await gerarPauta(id), { label: 'Abrir pauta', fn: () => router.push(`/ideias/${id}`) });
-              setGerandoPauta('');
-            }
+            if (novo.pauta && r.ok && r.id) setPautaDoNovo(r.id);
           });
         }}
       >

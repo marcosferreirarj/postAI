@@ -13,7 +13,8 @@ export function fatorAtempo(duracaoAudioS: number, alvoS: number): number | null
   return null;
 }
 
-const normal = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** Sem acento, caixa nem pontuação. */
+export const normal = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 /** A narração termina com a frase fixa da marca; se a IA esqueceu, ela entra no fim. */
 export function garantirAssinatura(roteiro: string, assinatura?: string): string {

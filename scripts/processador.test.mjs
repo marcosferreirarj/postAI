@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { extrairImagem, extrairVideoOmni, textoDaResposta, usoDoGemini, usoDoOmni } from '../processador/gemini.ts';
 import { filtroLogo, hexFfmpeg, quebrarLinhas } from '../processador/ffmpeg.ts';
-import { promptImagem, promptMelhorarLegenda, promptOmni, promptRoteiro, promptRubrica, schemaRoteiro } from '../processador/prompts.ts';
+import { promptCapa, promptFoto, promptImagem, promptMelhorarLegenda, promptOmni, promptReferencia, promptRoteiro, promptRubrica, schemaRoteiro } from '../processador/prompts.ts';
 
 test('usoDoGemini soma pensamento na saída', () => {
   assert.deepEqual(usoDoGemini({ usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 40, thoughtsTokenCount: 10 } }), { tokensEntrada: 100, tokensSaida: 50 });
@@ -71,13 +71,43 @@ test('prompts de roteiro e rubrica levam o negócio e as cores', () => {
 test('promptImagem: com logo pede a logo anexada; sem logo mantém "no logos"', () => {
   const com = promptImagem('a loaf of bread', MARCA, true);
   assert.ok(com.includes('attached logo') && !/no logos/i.test(com), com);
-  assert.ok(com.includes('Padaria de fermentação natural') && com.includes('#112233'));
+  assert.ok(com.includes('Padaria de fermentação natural') && com.includes('dark blue'));
   assert.ok(/no logos/i.test(promptImagem('a loaf of bread', MARCA, false)));
+});
+
+test('clipe do Omni: todo pedido proíbe fala (a voz é só a do TTS), com ou sem molde', () => {
+  for (const m of [MARCA, { ...MARCA, estiloVideo: 'apresentador de barba' }]) {
+    assert.match(promptOmni('X', m, 2), /Nobody speaks/);
+    assert.match(promptRoteiro({ tema: 't', formato: 'reel_omni' }, m, []), /só som ambiente, sem fala, locução nem música com voz/);
+  }
+});
+
+test('pedidos de imagem e vídeo não levam código de cor: o modelo escrevia "#FFFFFF" na cena', () => {
+  const m = { ...MARCA, paleta: 'fundo #111111', estiloVideo: 'camiseta #00FF00' };
+  const cena = 'White lines #FFFFFF and a #ffff00 dot.';
+  const lamina = { titulo: 't', apoio: 'a', foto: cena };
+  for (const p of [promptOmni(cena, m, 2), promptImagem(cena, m, true), promptFoto(lamina, cena, 'cheia', m), promptCapa(cena, m, 3, false), promptReferencia(m, 'cena')]) {
+    assert.doesNotMatch(p, /#[0-9a-f]{6}/i);
+    assert.doesNotMatch(p, /texto/, 'a cor do texto não vai: não há texto na cena');
+  }
+  assert.match(promptOmni(cena, m), /White lines white and a bright yellow dot\./);
+});
+
+test('clipe do Omni: gráficos acima da legenda, em 3D e tocados pelo personagem, nunca painel chapado', () => {
+  for (const m of [MARCA, { ...MARCA, estiloVideo: 'apresentador de barba' }]) {
+    const o = promptOmni('X', m);
+    assert.match(o, /lower third of the frame/);
+    assert.match(o, /Never a flat floating panel/);
+    const r = promptRoteiro({ tema: 't', formato: 'reel_omni' }, m, []);
+    assert.match(r, /uma tomada com tempo marcado para cada frase da narração/);
+    assert.match(r, /Nunca um painel, cartão, tela ou imagem chapada/);
+    assert.match(r, /terço de baixo do quadro fica livre/);
+  }
 });
 
 test('promptOmni: contexto do negócio antes, prompt original intacto no fim', () => {
   const p = promptOmni('A baker kneads dough. No text, no subtitles, no logos, no watermarks on screen', MARCA);
-  assert.ok(p.includes('Padaria de fermentação natural') && p.includes('#FF8800'));
+  assert.ok(p.includes('Padaria de fermentação natural') && p.includes('bright orange'));
   assert.ok(p.endsWith('No text, no subtitles, no logos, no watermarks on screen'));
   assert.equal(promptOmni('X', { ...MARCA, sobreNegocio: '' }).endsWith('X'), true);
 });
@@ -172,20 +202,28 @@ test('paramsDoItem: reel', () => {
 
 import { argsReel, cenasDoReel, duracaoWav } from '../processador/ffmpeg.ts';
 import { lerWhisper } from '../processador/whisper.ts';
+import { comRoteiro } from '../lib/legendas.ts';
 
-const base = { omni: '/t/omni.mp4', narracao: '/t/n.wav', ass: '/t/l.ass', duracao: 20.3, ambiente: true, saida: '/t/reel.mp4' };
+const base = { omni: '/t/omni.mp4', narracao: '/t/n.wav', ass: '/t/l.ass', duracao: 20.3, saida: '/t/reel.mp4' };
 
 test('argsReel híbrido: abertura Omni + cenas com Ken Burns, parâmetros do plano', () => {
   const a = argsReel({ ...base, atempo: 1.1, hibrido: true, cenas: [{ quadro: '/t/q1.jpg', duracao: 7 }, { quadro: '/t/q2.jpg', duracao: 7.3 }] }).join(' ');
-  for (const t of ['scale=1080:1920:flags=lanczos', '-crf 19', '-movflags +faststart', 'ass=', 'volume=0.25', 'afade=t=out', 'atempo=1.1', 'concat=n=3', '-b:a 160k', '-r 30', '/t/q2.jpg']) assert.ok(a.includes(t), t);
+  for (const t of ['scale=1080:1920:flags=lanczos', '-crf 19', '-movflags +faststart', 'ass=', 'afade=t=out', 'atempo=1.1', 'concat=n=3', '-b:a 160k', '-r 30', '/t/q2.jpg']) assert.ok(a.includes(t), t);
   assert.ok(a.includes('-t 20.3'));
 });
 
-test('argsReel Omni puro: sem atempo quando 1, sem cenas; sem áudio ambiente não usa [0:a]', () => {
-  const a = argsReel({ ...base, atempo: 1, hibrido: false, cenas: [], ambiente: false }).join(' ');
+test('argsReel: só a narração toca; o áudio do clipe nunca entra (o Omni fala sozinho)', () => {
+  for (const hibrido of [true, false]) {
+    const a = argsReel({ ...base, atempo: 1, hibrido, cenas: hibrido ? [{ quadro: '/t/q1.jpg', duracao: 14 }] : [] }).join(' ');
+    assert.doesNotMatch(a, /\[0:a|amix/);
+    assert.match(a, /-map \[aout\]/);
+  }
+});
+
+test('argsReel Omni puro: sem atempo quando 1, sem cenas', () => {
+  const a = argsReel({ ...base, atempo: 1, hibrido: false, cenas: [] }).join(' ');
   assert.equal(a.includes('atempo='), false);
   assert.equal(a.includes('concat='), false);
-  assert.equal(a.includes('[0:a]'), false);
   assert.ok(a.includes('afade=t=out:st=20.00:d=0.3'));
 });
 
@@ -223,6 +261,29 @@ test('cenasDoReel: depois da abertura, corta no início de cada frase', () => {
   assert.deepEqual(cenasDoReel(p, 6, 18.3), [{ inicio: 6, fim: 15 }, { inicio: 15, fim: 18.3 }]);
   assert.deepEqual(cenasDoReel([], 6, 10), [{ inicio: 6, fim: 10 }]);
   assert.deepEqual(cenasDoReel(p, 6, 5), [], 'vídeo menor que a abertura');
+});
+
+test('comRoteiro: a legenda mostra o roteiro, com os tempos do que foi ouvido', () => {
+  const ouvir = (t, passo = 1) => t.split(' ').map((texto, i) => ({ texto, inicio: i * passo, fim: (i + 1) * passo }));
+  // Erros reais dos Reels 10 e 11: "um" por "o", "de Omede" por "Diomedes", número por extenso.
+  const a = comRoteiro(ouvir('O ponto Nemo é um mais distante.'), 'O Ponto Nemo é o mais distante.');
+  assert.deepEqual(a, ouvir('O Ponto Nemo é o mais distante.'));
+  const b = comRoteiro(ouvir('As ilhas de Omede estão a 4 quilômetros. A linha'), 'As Ilhas Diomedes estão a quatro quilômetros. — A linha');
+  assert.deepEqual(b.map((p) => p.texto), ['As', 'Ilhas', 'Diomedes', 'estão', 'a', 'quatro', 'quilômetros.', 'A', 'linha']);
+  assert.deepEqual(b[2], { texto: 'Diomedes', inicio: 2, fim: 4 }, 'ocupa o tempo das duas palavras ouvidas');
+  assert.equal(b[3].inicio, 4);
+  const c = comRoteiro(ouvir('A terra fica a 2.000 km.'), 'A terra fica a dois mil km.');
+  assert.deepEqual([c[4].texto, c[4].inicio, c[5].texto, c[5].fim], ['dois', 4, 'mil', 5]);
+  // Palavra que o whisper pulou (meio, começo e fim): aparece, e o tempo nunca volta.
+  for (const [ouvido, dito] of [['A terra a dois mil km.', 'A terra fica a dois mil km.'], ['terra fica aqui', 'A terra fica aqui'], ['A terra fica', 'A terra fica aqui.']]) {
+    const d = comRoteiro(ouvir(ouvido), dito);
+    assert.equal(d.map((p) => p.texto).join(' '), dito);
+    d.forEach((p, i) => assert.ok(p.fim >= p.inicio && (i === 0 || p.inicio >= d[i - 1].fim), `${dito}: ${JSON.stringify(d)}`));
+  }
+  // Whisper sem relação com o roteiro: fica o que foi ouvido, com os tempos dele.
+  const e = ouvir('Legendas pela comunidade');
+  assert.equal(comRoteiro(e, 'O Ponto Nemo é o mais distante.'), e);
+  assert.deepEqual(comRoteiro([], 'O Ponto'), []);
 });
 
 test('lerWhisper converte offsets em ms para palavras em segundos, sem vazios', () => {
@@ -282,4 +343,31 @@ test('janelaDespacho cobre desde a última janela (laço ocupado), com teto de 2
   assert.equal(janelaDespacho('2026-12-14T12:01:00Z', agora), 9);
   assert.equal(janelaDespacho('2026-12-10T00:00:00Z', agora), 24 * 60);
   assert.equal(janelaDespacho('2026-12-14T12:12:00Z', agora), 6, 'relógio para trás: usa o mínimo');
+});
+
+test('legenda: cada formato pede uma legenda que complementa a mídia; YouTube segue com a descrição dele', () => {
+  const kit = { tom: '', cta: '', clichesProibidos: '', ...MARCA };
+  const item = (formato) => ({ formato, tema: 'café', comentarioRefazer: '', duracaoAlvo: 20 });
+  for (const duas of [false, true]) {
+    assert.match(promptRoteiro(item('imagem'), kit, [], undefined, duas), /o que a foto não mostra/);
+    assert.match(promptRoteiro(item('carrossel'), kit, [], undefined, duas), /sem repetir as lâminas/);
+    const reel = promptRoteiro(item('reel_hibrido'), kit, [], undefined, duas);
+    assert.match(reel, /que não está na narração/);
+    assert.match(reel, /até 600 caracteres/);
+    assert.doesNotMatch(promptRoteiro({ ...item('reel_hibrido'), destinos: ['youtube'] }, kit, [], undefined, duas), /que não está na narração/);
+  }
+  // A chamada da marca manda; sem ela, vale a do formato.
+  assert.match(promptRoteiro(item('carrossel'), kit, []), /convide a salvar/);
+  assert.doesNotMatch(promptRoteiro(item('carrossel'), { ...kit, cta: 'Encomende' }, []), /convide a salvar/);
+});
+
+test('promptMelhorarLegenda: com o item, leva tema, ideia, roteiro, capa e lâminas; post avulso fica sem contexto', () => {
+  const kit = { tom: '', cta: '', clichesProibidos: '', ...MARCA };
+  const item = { formato: 'carrossel', tema: 'GTA VI', ideia: 'Os pântanos', briefing: 'Sem rumor', roteiro: 'Quatro perigos', comentarioRefazer: '', capa: { titulo: 'Cuidado aqui', destaque: 'Cuidado' }, laminas: [{ titulo: 'Jacarés', destaque: 'Jacarés', apoio: 'Ficam nas margens', foto: '' }] };
+  const p = promptMelhorarLegenda('texto', 'carrossel', kit, item);
+  for (const trecho of ['GTA VI', 'Os pântanos', 'Sem rumor', 'Quatro perigos', 'Cuidado aqui', 'Jacarés — Ficam nas margens', 'sem repetir as lâminas']) assert.ok(p.includes(trecho), trecho);
+  // O limite do formato vale aqui também, e o dado novo pedido pelo papel da legenda não esbarra no "não invente".
+  assert.match(promptMelhorarLegenda('texto', 'reel_hibrido', kit, { ...item, formato: 'reel_hibrido' }), /até 600 caracteres/);
+  assert.doesNotMatch(p, /Não invente nada que não esteja nele/);
+  for (const avulso of [undefined, { ...item, tema: '', ideia: undefined, briefing: '', roteiro: '' }]) assert.doesNotMatch(promptMelhorarLegenda('texto', 'carrossel', kit, avulso), /Esta é a legenda deste post/);
 });

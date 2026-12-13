@@ -65,6 +65,8 @@ export interface Tema {
   ativo: boolean;
   /** Pauta: as próximas ideias, em ordem; a agenda e o "Gerar agora" tiram a primeira. */
   pauta?: IdeiaPauta[];
+  /** Início da geração da pauta em andamento ('' = nenhuma); vence sozinha, ver `pautaGerando`. */
+  pautaGerandoEm?: string;
   usadoEm?: string;
   /** Nome da série no selo dos Reels ("Dica rápida" → "Dica rápida #12"); vazio = sem selo. */
   serie?: string;

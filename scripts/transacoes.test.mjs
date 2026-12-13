@@ -6,7 +6,7 @@ import { FakeFirestore } from './fakeFirestore.mjs';
 import { usarBanco } from '../processador/firestore.ts';
 import { conferirAlertas, liberarReserva, registrarCusto, reservarItem } from '../processador/custos.ts';
 import { despacho } from '../processador/tarefas/despacho.ts';
-import { decidirItem } from '../lib/aprovacao.ts';
+import { decidirItem, excluirItem } from '../lib/aprovacao.ts';
 import { baixarAvulso, liberarAvulso, reservarAvulso, tentarDeNovo } from '../lib/gastos.ts';
 import { competencia, escolherCandidato, ESTIMATIVA_POR_FORMATO } from '../lib/orcamento.ts';
 
@@ -146,4 +146,33 @@ test('despacho pula a vaga sem orçamento (não acumula rascunho) e avisa', asyn
   assert.match(r, /1 pulada/);
   assert.equal(db.lista('itens').length, 0);
   assert.ok(db.lista('logs').some((l) => /sem orçamento/.test(l.texto)));
+});
+
+test('excluirItem apaga o item e devolve toda a mídia dele, inclusive a que não está em `arquivos`', async () => {
+  for (const status of ['PENDENTE_APROVACAO', 'ERRO', 'DESCARTADO', 'AGENDADO', 'APROVADO']) {
+    const db = banco({ 'itens/7': item({ status, arquivos: [{ chave: 'envios/a.mp4' }, { chave: 'videos/7/reel.mp4' }] }), 'itens/8': item({ codigo: 8 }) });
+    const r = await excluirItem(db, 7);
+    assert.equal(r.ok, true, status);
+    assert.equal(db.ler('itens/7'), undefined);
+    assert.ok(db.ler('itens/8'));
+    for (const c of ['envios/a.mp4', 'videos/7/reel.mp4', 'videos/7/omni.mp4', 'audios/7/narracao.wav', 'imagens/7/capa.jpg', 'imagens/7/capa-reel.jpg', 'imagens/7/previa.html', 'imagens/7/foto-4.jpg', 'imagens/7/lamina-4.jpg']) assert.ok(r.chaves.includes(c), c);
+    assert.equal(new Set(r.chaves).size, r.chaves.length);
+  }
+});
+
+test('excluirItem recusa item gerando, publicando, publicado, no meio de um envio ou que não existe', async () => {
+  for (const extra of [{ status: 'RASCUNHO' }, { status: 'GERANDO' }, { status: 'REFAZER' }, { status: 'PUBLICANDO' }, { status: 'PUBLICADO' }, { status: 'ERRO', ytEstado: 'enviando' }, { status: 'APROVADO', tkEstado: 'enviando' }, { status: 'PENDENTE_APROVACAO', capaEstado: 'gerando' }]) {
+    const db = banco({ 'itens/7': item(extra) });
+    assert.equal((await excluirItem(db, 7)).ok, false, JSON.stringify(extra));
+    assert.ok(db.ler('itens/7'));
+  }
+  assert.equal((await excluirItem(banco(), 7)).ok, false);
+});
+
+test('excluirItem só manda apagar no YouTube o Short que ainda não foi ao ar', async () => {
+  const yt = { ytEstado: 'enviado', ytVideoId: 'v1', tkEstado: 'entregue' };
+  const agendado = await excluirItem(banco({ 'itens/7': item({ status: 'AGENDADO', ...yt }) }), 7);
+  assert.deepEqual([agendado.ytVideoId, agendado.ytNoAr, agendado.tkEntregue], ['v1', false, true]);
+  const erro = await excluirItem(banco({ 'itens/7': item({ status: 'ERRO', ...yt }) }), 7);
+  assert.deepEqual([erro.ytVideoId, erro.ytNoAr], [null, true]);
 });

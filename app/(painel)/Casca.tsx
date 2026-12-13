@@ -56,7 +56,7 @@ export interface DadosCasca {
   youtube: boolean;
   tiktok: boolean;
   prints: PrintResumo[];
-  /** Assinatura dos itens em geração ('' = nada gerando); ver `assinaturaGeracao`. */
+  /** Assinatura dos itens e pautas em geração ('' = nada gerando); ver `assinaturaGeracao`. */
   geracao: string;
   /** Notificações não lidas (sino). */
   naoLidas: number;
@@ -162,11 +162,19 @@ export function Casca({ d, children }: { d: DadosCasca; children: ReactNode }) {
   useEffect(() => setMais(false), [pathname]);
 
   // Enquanto algo gera, confere o estado a cada 5 s (aba visível) e recarrega a tela quando mudar.
+  // Uma consulta por vez: o Next põe as Server Actions em fila e só atualiza a tela quando ela esvazia.
   const router = useRouter();
   useEffect(() => {
     if (!d.geracao) return;
+    let consultando = false;
     const t = setInterval(async () => {
-      if (document.visibilityState === 'visible' && (await estadoGeracao()) !== d.geracao) router.refresh();
+      if (consultando || document.visibilityState !== 'visible') return;
+      consultando = true;
+      try {
+        if ((await estadoGeracao()) !== d.geracao) router.refresh();
+      } finally {
+        consultando = false;
+      }
     }, 5000);
     return () => clearInterval(t);
   }, [d.geracao, router]);

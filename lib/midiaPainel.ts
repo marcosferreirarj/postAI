@@ -43,12 +43,13 @@ export async function existeNoR2(chave: string): Promise<boolean> {
   return r?.status === 200;
 }
 
-/** Apaga do R2 (melhor esforço: falha só deixa um arquivo órfão). */
-export async function apagarDoR2(chave: string): Promise<void> {
+/** Apaga do R2 (melhor esforço: `false` = o arquivo ficou órfão). Chave que não existe conta como apagada. */
+export async function apagarDoR2(chave: string): Promise<boolean> {
   const b = base();
   const segredo = process.env.ARQUIVOS_SEGREDO;
-  if (!b || !segredo) return;
-  await fetch(`${b}/arquivos/${chave}`, { method: 'DELETE', headers: { authorization: `Bearer ${segredo}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  if (!b || !segredo) return false;
+  const r = await fetch(`${b}/arquivos/${chave}`, { method: 'DELETE', headers: { authorization: `Bearer ${segredo}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  return !!r?.ok;
 }
 
 /** Mídias do item (sem o áudio), com link assinado de 1 h. */

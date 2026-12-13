@@ -79,7 +79,7 @@ test('promptReferencia: personagem sozinho; cena com o personagem anexado; nunca
   for (const p of [a, b]) assert.ok(p.includes('avental verde') && /not a real or famous/.test(p) && /No text/.test(p));
 });
 
-const BASE = { omni: '/t/omni.mp4', narracao: '/t/n.wav', ass: '/t/l.ass', duracao: 20.3, ambiente: false, saida: '/t/reel.mp4', atempo: 1, hibrido: false, cenas: [] };
+const BASE = { omni: '/t/omni.mp4', narracao: '/t/n.wav', ass: '/t/l.ass', duracao: 20.3, saida: '/t/reel.mp4', atempo: 1, hibrido: false, cenas: [] };
 
 test('argsReel com selo: texto por arquivo, cores da marca, só nos primeiros segundos', () => {
   const j = argsReel({ ...BASE, selo: { arquivo: '/t/selo.txt', fundo: '0x112233', texto: '0xFFFFFF' } }).join(' ');

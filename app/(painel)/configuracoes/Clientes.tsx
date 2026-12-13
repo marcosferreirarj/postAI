@@ -6,8 +6,8 @@ import { useState } from 'react';
 import { LOGO_EM, VOZES, type LogoEm, type Perfil } from '@/lib/tipos';
 import { LOGO_TIPOS } from '@/lib/perfil';
 import { corLegivel } from '@/lib/visual';
-import { salvarMarca } from '../acoes';
-import { toast } from '../Avisos';
+import { removerLogo, salvarMarca } from '../acoes';
+import { avisar, toast } from '../Avisos';
 import { Icone } from '../ui';
 
 const LUGARES: Record<LogoEm, string> = {
@@ -61,6 +61,22 @@ export function FormMarca({ perfil, logoUrl, foto }: { perfil: Pick<Perfil, 'cor
             }}
           />
         </label>
+        {logo && (
+          <button
+            type="button"
+            className="btn2"
+            style={{ alignSelf: 'flex-start' }}
+            onClick={async (e) => {
+              const arquivo = e.currentTarget.form!.elements.namedItem('logo') as HTMLInputElement;
+              // Sem logo salva, só desfaz a escolha do arquivo.
+              if (logoUrl && (!confirm('Remover a logo da marca?') || !avisar(await removerLogo()))) return;
+              arquivo.value = '';
+              setLogo(null);
+            }}
+          >
+            Remover logo
+          </button>
+        )}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 8 }}>
           {(
             [

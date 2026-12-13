@@ -746,7 +746,7 @@ Decisões do dono: alternar foto cheia e cartão; uma foto da IA por lâmina; co
 | 5 | Reserva do carrossel R$ 0,72 → R$ 1,52; Agendas, Calendário e Início estimam pelo carrossel; prévia da marca nova | ✅ Testes, build e captura local |
 | 6 | Deploy do processador na VM | ✅ No ar (11/12/2026, 22h51) |
 | 6b | Painel na Vercel | ⏳ **Você** publica (só prévia da marca e estimativas mudam) |
-| 7 | Teste real: 1 carrossel em cada visual (≈ R$ 2,30) | ⏳ Aprovado; **esperando você** preencher as cores e o "Sobre o negócio" |
+| 7 | Teste real: 1 carrossel em cada visual (≈ R$ 2,30) | ✅ Foto cheia (item 6 refeito, 12/12/2026); ⏳ cartão: **esperando você** decidir se ele continua |
 
 - `npm test` → 257/257; `npx tsc --noEmit` ok; `npm run build` ok.
 - Montagem real no FFmpeg 5.1.9 do `kinamidia-processador` (R$ 0, fotos dos itens 2 e 6, em `/tmp/tv`, apagado no fim): 10 casos,
@@ -755,6 +755,10 @@ Decisões do dono: alternar foto cheia e cartão; uma foto da IA por lâmina; co
   no YUV do JPEG. Agora em RGB; medido depois: branco 255 na lâmina e na cena do Reel.
 - Deploy: `sh infra/scripts/deploy-processador.sh` → `kinamidia-processador Up`; log `pipeline: nada a fazer`, `lote: nada a fazer`;
   `fc-list` mostra Inter Display Black e Medium; `/api/health` → `processador.vistoEm 2026-12-12T01:51:28Z`; `cotemais-*` com o uptime intacto.
+- Carrossel real em foto cheia (item 6, "GTA VI", refeito a pedido do dono, `visual: cheia` fixado no item): `REFAZER` 20:37:22Z → `PENDENTE_APROVACAO` 20:42:29Z,
+  `fotos=4 tent=0 erro=null`, capa + 4 lâminas com fotos diferentes, conferidas uma a uma; custo R$ 1,20 (`custoTotal` 0,4102 → 1,6148).
+- Defeito achado, **não corrigido**: `proximoVisual()` roda em todo formato (o objeto `prints` da etapa `roteiro` avalia os quatro ramos), então post de
+  imagem e Reel também avançam a alternância do carrossel (`sistema/visual` gravado às 19:08:04Z pelo item 9, uma imagem).
 
 ## Rebranding KinaMidia → postAI (11/12/2026)
 
@@ -790,7 +794,7 @@ Decisão do dono: trocar só a variável e recriar o projeto da Vercel (o `kinam
 | # | Etapa | Estado |
 |---|---|---|
 | 1 | Código, `.env.local`, exemplo, testes e `deploy-processador.sh` com o nome novo (mesmo valor) | ✅ Local |
-| 2 | Processador na VM: `sh infra/scripts/deploy-processador.sh --env`. **O próximo deploy tem de levar `--env`**: sem ele o código novo não acha a chave | ⏳ Perguntar |
+| 2 | Processador na VM: `sh infra/scripts/deploy-processador.sh --env`. (levou `--env`) | ✅ 12/12/2026 |
 | 3 | Projeto novo `postai` na Vercel, 18 variáveis e `vercel deploy --prod` | ✅ No ar (12/12/2026) |
 | 4 | `usepostai.vercel.app` movido para o `postai` | ✅ 12/12/2026 |
 | 5 | Entrar com a conta Google em `usepostai.vercel.app` e só então apagar o projeto `kinamidia` | ⏳ **Você** |
@@ -803,3 +807,137 @@ Vercel: `vercel env ls production` → 18 variáveis; deploy `postai-8ewdyoed6` 
 Firestore ok, `/login`, `/privacidade` e `/termos` → 200, telas do painel sem sessão → 307 para `/login`, `POST /api/sessao` com token
 inválido → 401; Playwright: "Entrar com Google" abre `accounts.google.com`, sem erro de domínio. O `postai` está ligado ao GitHub:
 um push na `main` publica o que estiver commitado (hoje, só o README), então o código precisa ser commitado inteiro antes.
+
+### Pauta no molde do formato do tema (12/12/2026)
+
+Problema: `promptPauta` só citava o nome do formato, então as ideias vinham como assuntos soltos (carrossel com cara de Reel).
+Decisões do dono: o tema continua com 1 formato e as ideias são pensadas para ele; trocar as 19 ideias antigas por novas.
+
+| # | Entrega | Estado |
+|---|---|---|
+| 1 | `MOLDE_PAUTA` em `processador/prompts.ts`: imagem = 1 fato e a cena da foto; carrossel = ângulo + 4 pontos; Reel = gancho falado, 3 pontos e cena. Descrição salva até 600 caracteres (era 400) | ✅ Testes |
+| 2 | Pautas de "GTA VI" e "Geografia Posts" trocadas (10 ideias em cada), direto no Firestore | ✅ 12/12/2026 |
+| 3 | Depois do teste: no máximo 3 de 10 títulos de carrossel começam com número; `ESTIMATIVA_PAUTA` de R$ 0,08 para R$ 0,10 | ✅ Testes, sem geração real |
+| 4 | Legenda com papel por formato (`LEGENDA` em `processador/prompts.ts`): imagem = o que a foto não mostra; carrossel = sem repetir as lâminas; Reel = até 600 caracteres, com algo fora da narração. Só YouTube: sem mudança | ✅ Testes, sem geração real |
+| 5 | "Melhorar com IA" em Aprovações recebe tema, ideia, briefing, roteiro, capa e lâminas do post; no agendador, post avulso segue como antes | ✅ Testes, sem geração real |
+| 6 | Deploy do painel (Vercel: pauta e "Melhorar com IA") e do processador (VM: legenda; leva `--env`, ver acima) | ⏳ **Você** |
+| 7 | Preencher tom, chamada para ação, sobre o negócio e clichês proibidos em Configurações (hoje vazios) | ⏳ **Você** |
+
+Evidência da legenda: `npm test` → `ℹ tests 261 · ℹ pass 261 · ℹ fail 0`; `npm run typecheck` e `npm run build` ok; pedido montado com o item #7 real
+conferido sem chamar o Gemini.
+
+Evidência: geração real → imagem R$ 0,0702 (302 entrada / 3071 saída) e carrossel R$ 0,0806 (336 / 3529), total R$ 0,15; a 1ª
+chamada de "GTA VI" deu HTTP 503, sem custo, com a reserva devolvida. Moldes de Reel sem geração real.
+
+### "Gerar pauta": aviso na tela e lista atualizada sozinha (12/12/2026)
+
+Problema: sem sinal de que a pauta estava gerando, e as ideias só apareciam ao recarregar a página.
+Causas: (1) o "Pensando…" era ligado dentro da transição, e o React só o mostrava no fim; (2) com um item em geração, a Casca
+empilhava um `estadoGeracao` a cada 5 s na fila de Server Actions do Next, e a tela só se atualiza quando a fila esvazia.
+
+| # | Entrega | Estado |
+|---|---|---|
+| 1 | `Temas.tsx`: "Gerando pauta…" na hora (na linha do tema e no "Adicionar tema"); erro vira aviso; os links não travam durante a geração | ✅ |
+| 2 | `Casca.tsx`: uma consulta de `estadoGeracao` por vez | ✅ |
+| 3 | Deploy do painel (Vercel) | ⏳ **Você** |
+
+Evidência (Playwright no `next dev`, geração simulada de 30 s, sem Gemini e sem gravar no Firestore): antes, aviso aos 30,4 s e lista aos
+35,6 s, com 7 consultas e 7 recargas; depois, "Gerando pauta…" na hora, aviso aos 30,3 s e lista aos 31,6 s. "Ver fila" no meio: antes só abria no fim
+da geração, agora em 2 s. `npm test` → `ℹ tests 258 · ℹ pass 258 · ℹ fail 0`; `npm run typecheck` e `npm run build` ok.
+
+Página do tema (12/12/2026, 2ª rodada): o dono relatou "carrega e nunca responde" em "Geografia Posts". A geração funcionou (custos às 16:34:05
+e 16:34:46, R$ 0,165 no total; a pauta foi de 10 para 30), mas as ideias novas entram do 11º lugar em diante, fora da tela, e a página foi
+recarregada no meio da 1ª geração, o que liberou um 2º clique pago.
+
+| # | Entrega | Estado |
+|---|---|---|
+| 4 | `[temaId]/Pauta.tsx`: "Gerando 10 ideias… leva cerca de 1 min"; no fim a tela rola até a 1ª ideia nova, com a etiqueta "Nova"; links livres durante a geração | ✅ |
+| 5 | Trava no servidor: `temas.pautaGerandoEm` (transação em `travarPauta`, vence em 5 min); o 2º pedido do mesmo tema é recusado sem custo; página recarregada ou outra aba segue em "Gerando…" e recebe as ideias sozinha | ✅ Testes |
+
+Evidência: Playwright numa cópia do projeto, geração simulada de 75 s → `Próximas (20)` → `(30)` aos 75,6 s, 10 etiquetas "Nova", a primeira visível;
+`npm test` → `ℹ pass 258 · ℹ fail 0`; `npx tsc --noEmit` ok.
+
+Trava: `npm test` → `ℹ tests 259 · ℹ pass 259 · ℹ fail 0`; typecheck e build ok. Playwright (cópia do projeto, temas em memória, geração de 30 s):
+clique, 2º clique em outra aba → recusado; página recarregada → "Gerando 10 ideias…" e depois `Próximas (20)` → `(30)` nas duas abas, com uma só geração.
+
+### Botão "Remover logo" (12/12/2026)
+
+Configurações › Marca: `removerLogo` em `acoes.ts` zera `logoMime`, botão em `configuracoes/Clientes.tsx`. O arquivo `marca/logo` fica no R2 até a próxima logo.
+Evidência: `npm run typecheck` ok; sem teste na tela, a pedido do dono. Deploy do painel (Vercel): ⏳ **Você**.
+
+### Tema novo aparece na hora (12/12/2026)
+
+`ideias/Temas.tsx`: com "Gerar pauta com IA" marcado, o tema só aparecia quando a IA terminava (o Next só atualiza a tela quando a fila de Server Actions esvazia).
+Agora a pauta é pedida depois que o tema entra na lista, e a linha dele já mostra "Gerando pauta…".
+Evidência: Playwright no `next dev`, `gerarPauta` segurada por 15 s no navegador (sem Gemini), tema temporário criado e apagado: antes, tema na tela aos 16,6 s; depois, aos 1,3 s.
+`npm test` → `ℹ tests 261 · ℹ pass 261 · ℹ fail 0`; `npm run typecheck` ok. Deploy do painel (Vercel): ⏳ **Você**.
+
+### Segunda voz no fim do Reel #10 (12/12/2026)
+
+Causa: o clipe cru do Omni (`videos/10/omni.mp4`) traz o apresentador falando a partir de 11,3 s, apesar do "só som ambiente", e a montagem mistura
+esse áudio a 25% sob a narração. A regra do plano ("sem diálogo, locução ou música com voz") não estava nos prompts.
+
+| # | Entrega | Estado |
+|---|---|---|
+| 1 | `processador/prompts.ts`: o `promptVideo` e todo pedido ao Omni proíbem fala, locução e música com voz | ✅ Testes, sem geração real |
+| 2 | Áudio do Omni na montagem | Decisão do dono era manter a 25%; **revertida** depois do Reel #11 (seção abaixo) |
+| 3 | Reel #10 (pendente de aprovação) | ✅ Decisão do dono: fica como está, com a segunda voz |
+| 4 | Deploy do processador (VM) | ✅ 12/12/2026, junto com a correção do #11 |
+
+Evidência: espectro e transcrição do clipe cru (fala de 11,3 s a 15 s) e da narração do TTS (limpa). `npm test` → `ℹ tests 262 · ℹ pass 262 · ℹ fail 0`; `npm run typecheck` ok.
+
+### Reel #11: duas vozes, "#FFFFFF" na cena, legenda sobre o mapa, mapa parado (12/12/2026)
+
+A VM gerou o #11 com o código de 11/12 (a correção do #10 não estava lá). Causas: (1) o clipe cru do Omni traz uma locução masculina completa, com texto
+inventado, e a montagem somava esse áudio à narração (no #10, narração feminina Kore; no #11, Puck, masculina); (2) `promptOmni` mandava "texto #FFFFFF"
+e o modelo escreveu o código na cena; (3) e (4) nada no pedido reservava o lugar da legenda nem proibia painel chapado, e a ideia da pauta pedia "Fundo #111111, traçado náutico".
+
+| # | Entrega | Estado |
+|---|---|---|
+| 1 | `argsReel`: só a narração toca; o áudio do Omni não entra em nenhum Reel (some o som ambiente) | ✅ Testes |
+| 2 | Pedidos de imagem e vídeo sem código de cor: `semHex` troca por nome ("bright yellow"); a cor do texto não vai mais | ✅ Testes |
+| 3 | `promptOmni` e `promptVideo`: terço de baixo livre para a legenda; assunto em 3D que reage às mãos; uma tomada por frase; nunca painel chapado | ✅ Testes, sem geração real |
+| 4 | Pauta de Reel: a cena pede objeto 3D, sem fundo chapado e sem código de cor | ✅ Testes, sem geração real |
+| 5 | Legenda com as palavras do roteiro e os tempos do whisper (`comRoteiro` em `lib/legendas.ts`); menos da metade igual = usa o que foi ouvido | ✅ Testado na VM com as narrações do #10 e do #11 |
+| 6 | Deploy do processador na VM (`--env`), a pedido do dono | ✅ 12/12/2026 |
+| 7 | Deploy do painel (Vercel: item 4) | Adiado por decisão do dono |
+| 8 | Conferir num Reel novo (o #11 custou R$ 6,54) | ⏳ **Você** |
+
+Evidência: `npm test` → `ℹ tests 266 · ℹ pass 266 · ℹ fail 0`; `npm run typecheck` e `npm run build` ok. Transcrição do clipe cru do #11: "Existe um lugar isolado no planeta…".
+Deploy: `sh infra/scripts/deploy-processador.sh --env` → `kinamidia-processador Up`; os 5 containers do cotemais com os mesmos IDs e uptime (5 meses / 6 semanas);
+as 14 tarefas rodaram sem erro e `POSTAI_CHAVE_CRIPTO` abre os segredos salvos. Legenda do #11 na VM: "é um mais distante" → "é o mais distante"; do #10: "ilhas de omédias" → "Ilhas Diomedes".
+Não feito: geração ou montagem de um Reel com o código novo.
+
+### Link do WhatsApp mostra o carrossel inteiro (12/12/2026)
+
+Causa: `concluir()` assinava o link só do primeiro arquivo, que no carrossel é a capa. Agora `linkDoPronto` (`processador/midia.ts`) grava no R2
+`imagens/<id>/previa.html` com a capa e todas as lâminas, e o aviso leva a essa página (7 dias). Se o envio da página falhar, o aviso sai com a capa. Vídeo e imagem única não mudam; Worker sem mudança.
+
+Evidência: `npm test` → `ℹ tests 267 · ℹ pass 267 · ℹ fail 0`; `npm run typecheck` ok. Deploy do processador na VM: containers do cotemais com os mesmos IDs e uptime.
+Em produção: `pipeline: item 13: pronto` e `previa.html` do #13 gravada pela VM, com as 5 imagens em HTTP 200. Avisos enviados antes do deploy (ex.: #6 e #12) seguem com o link só da capa.
+
+### Botão "Reprovar e excluir" (12/12/2026)
+
+Aprovações: "Reprovar e excluir" no item que espera aprovação e "Excluir" nos aprovados, agendados, com erro e descartados. Apaga o item e toda a mídia dele no R2,
+inclusive a que não está em `arquivos` (clipe do Omni, narração, fotos das lâminas), que o "Excluir" antigo deixava para trás.
+Regra em `excluirItem` (`lib/aprovacao.ts`): recusa gerando, publicando, publicado ou com envio em andamento. Short só sai do YouTube se ainda estava agendado.
+O custo já pago fica no mês; a vaga da agenda não gera de novo (`despachos`).
+Evidência: `npm test` → `ℹ tests 270 · ℹ pass 270 · ℹ fail 0`; `npm run typecheck` ok. Playwright no `next dev`: botão nos 10 itens pendentes e confirmação cancelada.
+Não feito: exclusão de um item real. Deploy do painel (Vercel): ⏳ **Você**.
+
+### Biblioteca: clicar na mídia abre a própria mídia (12/12/2026)
+
+`biblioteca/Biblioteca.tsx`: o clique na grade abre a imagem ou o vídeo num modal, sem sair da Biblioteca (antes ia para Aprovações). A tabela Histórico continua abrindo o item em Aprovações.
+Evidência: Playwright no `next dev`: imagem e vídeo abrem com o mesmo arquivo da miniatura, a URL fica em `/biblioteca`, Esc e o X fecham; o vídeo toca no Chromium, Chrome e Edge.
+`npm test` → `ℹ tests 270 · ℹ pass 270 · ℹ fail 0`; `npm run typecheck` ok. Só local, sem deploy do painel.
+
+### Biblioteca: botão Baixar na visualização da mídia (12/12/2026)
+
+| # | Entrega | Estado |
+|---|---|---|
+| 1 | `biblioteca/Biblioteca.tsx`: botão **Baixar** no modal, pelo link assinado com `&baixar=postAI-<código>-<n>` | ✅ Local |
+| 2 | `infra/cloudflare/worker/worker.js`: `&baixar=` em `/m/` responde com `content-disposition: attachment`; a assinatura continua obrigatória | ✅ Testes |
+| 3 | Deploy do Worker (`kinamidia-worker`), autorizado pelo dono | ✅ 12/12/2026, versão `1073ba5e` |
+
+Evidência: Playwright no `next dev`, contra o Worker publicado: `postAI-14-1.jpg` (322962 bytes) e `postAI-11-1.mp4` (9163649 bytes), mesmos tamanhos do R2.
+`npm test` → `ℹ tests 270 · ℹ pass 270 · ℹ fail 0`; `npm run typecheck` ok.

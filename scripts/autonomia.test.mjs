@@ -8,9 +8,11 @@ import { aplicarPreset, podeAprovarSozinho } from '../lib/autonomia.ts';
 import { aprovarSozinho, vetar } from '../lib/autoaprovacao.ts';
 import { escolherVersao } from '../lib/gastos.ts';
 import { ESTIMATIVA_RENARRAR, competencia } from '../lib/orcamento.ts';
+import { conferirAssinatura } from '../lib/assinatura.ts';
 import { proximaEtapa } from '../lib/pipeline.ts';
 import { SIMILARIDADE_MAX, melhorVersao, similaridade, textoNarracao } from '../lib/versoes.ts';
 import { lerComando } from '../lib/whatsappComando.ts';
+import { linkDoPronto } from '../processador/midia.ts';
 import { mensagemPronto } from '../processador/tarefas/pipeline.ts';
 
 const MES = `custosMes/${competencia(new Date())}`;
@@ -67,6 +69,38 @@ test('mensagem de "pronto" com duas versões mostra A e B e como escolher', () =
   assert.match(m, /A · pergunta · nota 7.8: Primeira linha A segunda/);
   assert.match(m, /B \(em uso\)/);
   assert.match(m, /A 12 A ou A 12 B/);
+});
+
+test('link do "pronto": carrossel abre uma página com todas as lâminas; um arquivo só, ou falha no envio, abre o arquivo', async () => {
+  Object.assign(process.env, { WORKER_URL: 'https://w', MIDIA_SEGREDO: 'mid', ARQUIVOS_SEGREDO: 'arq' });
+  const img = (n) => ({ chave: `imagens/12/${n}.jpg`, mime: 'image/jpeg', tipo: 'imagem' });
+  const original = globalThis.fetch;
+  const envios = [];
+  let status = 201;
+  globalThis.fetch = async (url, init) => {
+    envios.push({ url: String(url), init });
+    return new Response(null, { status });
+  };
+  try {
+    const carrossel = item({ id: '12', arquivos: [img('capa'), img('lamina-1'), img('lamina-2')] });
+    assert.match(await linkDoPronto(carrossel), /^https:\/\/w\/m\/imagens\/12\/previa\.html\?e=/);
+    assert.equal(envios[0].url, 'https://w/arquivos/imagens/12/previa.html');
+    assert.match(envios[0].init.headers['content-type'], /^text\/html/);
+    const html = new TextDecoder().decode(envios[0].init.body);
+    const fotos = [...html.matchAll(/<img src="([^"]+)"/g)].map((m) => new URL(m[1]));
+    assert.deepEqual(fotos.map((u) => u.pathname), ['/m/imagens/12/capa.jpg', '/m/imagens/12/lamina-1.jpg', '/m/imagens/12/lamina-2.jpg']);
+    for (const u of fotos) assert.ok(await conferirAssinatura('mid', u.pathname.slice(3), u.searchParams.get('e'), u.searchParams.get('s')));
+
+    status = 500;
+    assert.match(await linkDoPronto(carrossel), /\/m\/imagens\/12\/capa\.jpg\?/);
+    envios.length = 0;
+    assert.match(await linkDoPronto(item({ id: '12', arquivos: [img('capa')] })), /capa\.jpg\?/);
+    assert.match(await linkDoPronto(item({ id: '12', arquivos: [img('capa-reel'), { chave: 'videos/12/reel.mp4', mime: 'video/mp4', tipo: 'video' }] })), /reel\.mp4\?/);
+    assert.equal(await linkDoPronto(item({ id: '12' })), '(sem arquivo)');
+    assert.equal(envios.length, 0);
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 
 // ---------- transações ----------

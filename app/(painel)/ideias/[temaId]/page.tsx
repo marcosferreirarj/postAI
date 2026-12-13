@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { lerTema, listarItensDoTema } from '@/lib/dados';
+import { pautaGerando } from '@/lib/pauta';
 import { Cabecalho, FMT } from '../../ui';
 import { JaSaiu } from '../Fila';
 import { Pauta } from './Pauta';
@@ -28,7 +29,7 @@ export default async function PaginaTema({ params }: { params: Promise<{ temaId:
         </p>
       )}
       {tema.fila === 'video' && <Serie temaId={tema.id} inicial={tema.serie ?? ''} ultimo={tema.serieEp ?? 0} />}
-      <Pauta temaId={tema.id} formato={tema.formatoPadrao} destinos={tema.destinos ?? ['instagram']} pauta={tema.pauta ?? []} />
+      <Pauta temaId={tema.id} formato={tema.formatoPadrao} destinos={tema.destinos ?? ['instagram']} pauta={tema.pauta ?? []} gerandoNoServidor={pautaGerando(tema, new Date())} />
       <JaSaiu itens={itens} />
     </main>
   );
