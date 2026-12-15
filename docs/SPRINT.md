@@ -941,3 +941,91 @@ Evidência: Playwright no `next dev`: imagem e vídeo abrem com o mesmo arquivo 
 
 Evidência: Playwright no `next dev`, contra o Worker publicado: `postAI-14-1.jpg` (322962 bytes) e `postAI-11-1.mp4` (9163649 bytes), mesmos tamanhos do R2.
 `npm test` → `ℹ tests 270 · ℹ pass 270 · ℹ fail 0`; `npm run typecheck` ok.
+
+### Reel #15: faixa vazia e desfocada embaixo do personagem (13/12/2026)
+
+Causa: a correção do #11 pedia ao Omni o "terço de baixo livre para a legenda", e ele desenhou uma faixa vazia, com borda reta, em todo o clipe
+(já está no `videos/15/omni.mp4`; a montagem não desfoca nada). A legenda nem usa essa área: fica logo acima dela.
+
+| # | Entrega | Estado |
+|---|---|---|
+| 1 | `promptOmni` e `promptVideo`: quadro cheio até a borda de baixo, mãos e assunto acima da cintura; não se pede mais área livre nem se cita legenda | ✅ Testes, sem geração real |
+| 2 | Deploy do processador na VM | ✅ 13/12/2026 |
+| 3 | Reel #15 (pendente de aprovação) | ✅ Decisão do dono: fica como está, com a faixa |
+
+Evidência: quadros do clipe cru e do Reel lado a lado. `npm test` → `ℹ tests 320 · ℹ pass 320 · ℹ fail 0`; `npm run typecheck` ok.
+Deploy: só `processador/prompts.ts` diferia da VM; containers do cotemais com os mesmos IDs. Só um Reel novo confirma o item 1.
+
+## 28. SaaS: admin, clientes e tipos (plano, 13/12/2026)
+
+Plano: `docs/plano-saas.md`. Decisões do dono: o postAI vira SaaS; `/admin` com clientes dos tipos loja, agência e canal dark; o sistema
+de hoje é o canal dark do dono e não muda. Também decididos: `/admin` pelo Google, menu "Clientes",
+preço depois do piloto, refação além do limite bloqueada, sem vender para outros canais dark, painel na Vercel grátis.
+
+| # | Etapa | Estado |
+|---|---|---|
+| 0 | Conta do dono publicando no Instagram | ⏳ **Você** (token da Meta) |
+| 1 | Acesso: `/login` com e-mail, senha e Turnstile; `/admin` pelo Google | ✅ código e VM · ⏳ painel |
+| 2 | Separação por marca, sem mudança de tela | ✅ código e VM · ⏳ painel |
+| 3 | Admin completo, clientes e tipos | ✅ código e VM · ⏳ painel |
+| 4 | Loja usando sozinha (convite, termos, limites, link do WhatsApp) | ✅ código e VM · ⏳ painel |
+| 5 | Agência (várias marcas, aprovação por link) | ✅ código e VM · ⏳ painel |
+| 6 | Vender sem trabalho manual (Mercado Pago, cadastro aberto, botão do Instagram) | ✅ código e VM · ⏳ painel e contas reais |
+| 7 | Conversas (comentário vira mensagem, Direct no painel) | ✅ código e VM · ⏳ painel e conta real |
+| 8 | Anúncios (impulsionar post, verba paga direto à Meta) | ✅ código e VM · ⏳ painel e conta real |
+
+**Banco, login, Worker e processador estão em produção desde 13/12/2026 (OK do dono, opção A).** Faltam o Turnstile e o painel. Sem gasto e sem commit.
+
+### Evidência (13/12/2026)
+
+| Comando | Saída |
+|---|---|
+| `npx tsc --noEmit` | sem erros |
+| `npm test` | 320 testes, 320 ok |
+| `npm run build` | compilou, todas as rotas listadas |
+| `npm run e2e` | 16 passos ok: dono, admin, loja, agência, Instagram direto, conversas, anúncios, celular, assinatura, cadastro aberto, bloqueio e exclusão |
+| `node scripts/e2e-comparar.mjs <cópia do commit 6e14cf4>` (no emulador) | 31 telas do canal dark com só 2 diferenças: link "Admin" no menu e o campo de e-mail em Configurações › E-mail, que estava sem estilo (23 px) e ficou como os outros (42 px) |
+
+Cota grátis do Firestore (estimativa, limite de 50 mil leituras por dia): dono 15,6 mil; cada marca +886; com regra de comentário ligada, +1.440.
+Dez marcas, todas com regra: cerca de 39 mil.
+
+### Produção (13/12/2026)
+
+| # | Passo | Estado | Evidência |
+|---|---|---|---|
+| 1 | Índices do Firestore | ✅ | `firebase deploy --only firestore:indexes`; as 6 consultas em grupo responderam `ok` |
+| 2 | Cadastro do dono | ✅ | `admins.mjs incluir` e `dono`; `clientes/principal` ativo, `canal_dark` |
+| 3 | Firebase Auth | ✅ | criação de conta pelo navegador desligada (`signUp 400 ADMIN_ONLY_OPERATION`); e-mail e senha ligados |
+| 4a | Worker | ✅ | versão `e4a60a95-0cf7-4c50-8c4a-15f26a57e189`; mesmas respostas de antes nas rotas testadas |
+| 4b | Turnstile | ⏳ **Você** | o acesso do wrangler não tem `challenge-widgets.write`: rodar `npx wrangler@4 login` |
+| 5 | Processador na VM | ✅ | 21 tarefas rodaram sem erro; backup gravado; 75 MB de memória; containers do cotemais com os mesmos ids |
+| 6 | Painel na Vercel | ⏳ **Você** | só quando o dono mandar; precisa das duas chaves do Turnstile |
+
+Defeito achado e corrigido antes do passo 5: sem `RESEND_API_KEY`, `emailClientes` relia todos os avisos pendentes a cada 5 min (9 hoje; com 200,
+passaria da cota grátis). Agora sai antes de consultar; teste em `scripts/marcas.test.mjs`.
+
+**Voltar atrás:** processador: na VM, `/opt/kinamidia/antes-saas.tgz` e a imagem `kinamidia-processador:antes-saas`. Worker:
+`npx wrangler@4 rollback 1073ba5e-f364-4601-9c16-897260725703`.
+
+**Aviso "RESEND_API_KEY ausente" fora do sino (13/12/2026):** era recado técnico na central de quem usa o painel. A tarefa `email` não cria mais o aviso;
+`sistema/processador.emailLigado` diz se a chave existe e Admin › Integrações mostra "E-mail (Resend)" ligado ou desligado. `npm test` → 320 ok; processador na VM ✅
+(`email: sem RESEND_API_KEY`, containers do cotemais com os mesmos ids; `/api/health` local → `"emailLigado":false`); painel só local. `npm run e2e` não rodou
+(o `next dev` da porta 3001 estava no ar).
+
+**Regras e índices no Firebase (15/12/2026):** `npx firebase-tools deploy --only firestore:rules,firestore:indexes --project kinamidia1` →
+"rules file firestore.rules compiled successfully", "latest version of firestore.rules already up to date", "deployed indexes in firestore.indexes.json
+successfully for (default) database", "Deploy complete!". ✅
+
+### O que só se confirma com contas reais
+
+- **Meta, anúncios:** a lista de contas (`/me/adaccounts`), o objetivo "Conversas no WhatsApp" e o impulsionamento de post vindo do login do Instagram
+  foram escritos pela documentação, que não confirma tudo. O primeiro anúncio é criado pausado, sem gastar.
+- **Meta, login do Instagram fechado para apps novos (13/12/2026; o dono usa um app antigo que ainda tem a opção; ⏳ falta decidir para os clientes):** o app novo só mostra "login unificado" e "login do Facebook".
+  O guia de migração da Meta confirma: "Newly created apps can't set up the Instagram API with Instagram Login" (sem exceção nem data; apps antigos
+  seguem). O código só aceita o token antigo (`graph.instagram.com`). O unificado usa `graph.facebook.com`, permissões `instagram_*`, conta por
+  `/me/assigned_instagram_accounts` e app dentro de um portfólio empresarial. Afeta também os apps dos clientes e o app único do `/admin`. O tutorial avisa.
+  Fonte: `developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/migration-guide`.
+- **Meta, Instagram:** formato da resposta do login direto e da leitura do Direct. O botão "Conectar Instagram" exige análise do app pela Meta.
+- **Mercado Pago:** assinatura aceita cartão de crédito ou saldo, sem Pix; o e-mail do pagador precisa ser o da conta dele no Mercado Pago.
+- **Termos e privacidade:** texto pronto, sem revisão de advogado.
+- **Preço dos planos:** continua em aberto, para depois do piloto. Cadastro aberto e Mercado Pago nascem desligados.

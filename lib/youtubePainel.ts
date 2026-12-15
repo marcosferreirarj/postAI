@@ -2,8 +2,8 @@
 
 import 'server-only';
 
-import { headers } from 'next/headers';
 import { lerChaves } from '@/lib/chavesPainel';
+import { enderecoDoPainel } from '@/lib/contexto';
 import { decifrar } from '@/lib/cripto';
 import { lerPerfil } from '@/lib/dados';
 import { apagarVideo, tokenDeAcesso } from '@/lib/youtube';
@@ -16,10 +16,7 @@ export async function credenciaisYoutube(): Promise<{ id: string; segredo: strin
 
 /** Tem de bater com um dos URIs cadastrados no cliente OAuth (produção e localhost:3001). */
 export async function urlRetornoYoutube(): Promise<string> {
-  const h = await headers();
-  const host = h.get('x-forwarded-host') ?? h.get('host') ?? 'localhost:3001';
-  const proto = h.get('x-forwarded-proto') ?? (host.startsWith('localhost') ? 'http' : 'https');
-  return `${proto}://${host}/configuracoes/youtube`;
+  return enderecoDoPainel('/configuracoes/youtube');
 }
 
 export async function tokenYoutubePainel(): Promise<{ ok: true; token: string } | { ok: false; erro: string }> {

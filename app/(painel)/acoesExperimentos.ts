@@ -3,26 +3,26 @@
 /** Experimentos A/B (plano §4.8). Um por vez (decisão de 11/12/2026): criar recusa se já houver um rodando. */
 
 import { revalidatePath } from 'next/cache';
-import { dbAdmin } from '@/lib/firebase/admin';
-import { exigirSessao } from '@/lib/firebase/sessao';
+import { banco, exigirAcao } from '@/lib/contexto';
 import { calcularResultado, validarExperimento, type Experimento } from '@/lib/experimentos';
 import type { Agenda, Item, Tema } from '@/lib/tipos';
 
 type R = { ok: true; msg?: string } | { ok: false; erro: string };
 export type NovoExperimento = Pick<Experimento, 'variavel' | 'fila' | 'A' | 'B' | 'metrica' | 'duracao'>;
 
-const col = () => dbAdmin().collection('experimentos');
+const col = async () => (await banco()).collection('experimentos');
 
 export async function criarExperimento(n: NovoExperimento): Promise<R> {
-  await exigirSessao();
+  await exigirAcao('experimentos');
   const e: NovoExperimento = { variavel: n.variavel, fila: n.fila, A: String(n.A ?? '').trim(), B: String(n.B ?? '').trim(), metrica: n.metrica, duracao: { tipo: n.duracao?.tipo === 'publicacoes' ? 'publicacoes' : 'semanas', valor: Math.trunc(Number(n.duracao?.valor)) } };
   const erros = validarExperimento(e);
   if (erros.length) return { ok: false, erro: erros.join(' ') };
-  const db = dbAdmin();
+  const db = await banco();
+  const exps = db.collection('experimentos');
   const criado = await db.runTransaction(async (t) => {
-    const rodando = await t.get(col().where('estado', '==', 'rodando').limit(1));
+    const rodando = await t.get(exps.where('estado', '==', 'rodando').limit(1));
     if (!rodando.empty) return false;
-    const ref = col().doc();
+    const ref = exps.doc();
     t.create(ref, { ...e, janelaH: 72, estado: 'rodando', inicio: new Date().toISOString(), fim: null, contagem: { A: 0, B: 0 }, ultimoItemEm: null, resultado: null } satisfies Omit<Experimento, 'id'>);
     return true;
   });
@@ -32,13 +32,13 @@ export async function criarExperimento(n: NovoExperimento): Promise<R> {
 }
 
 async function itensDo(id: string): Promise<Item[]> {
-  return (await dbAdmin().collection('itens').where('experimento.id', '==', id).get()).docs.map((d) => ({ ...(d.data() as Item), id: d.id }));
+  return (await (await banco()).collection('itens').where('experimento.id', '==', id).get()).docs.map((d) => ({ ...(d.data() as Item), id: d.id }));
 }
 
 /** Encerra antes do prazo, com o resultado do que já foi medido. */
 export async function encerrarExperimento(id: string): Promise<R> {
-  await exigirSessao();
-  const ref = col().doc(String(id));
+  await exigirAcao('experimentos');
+  const ref = (await col()).doc(String(id));
   const d = await ref.get();
   if (!d.exists || d.get('estado') !== 'rodando') return { ok: false, erro: 'Esse experimento não está rodando.' };
   const e = { ...(d.data() as Experimento), id: d.id };
@@ -50,9 +50,9 @@ export async function encerrarExperimento(id: string): Promise<R> {
 
 /** Aplica o vencedor só no ajuste da variável: horário na agenda, formato nos temas, gancho/CTA/hashtags no perfil. */
 export async function aplicarVencedor(id: string): Promise<R> {
-  await exigirSessao();
-  const db = dbAdmin();
-  const ref = col().doc(String(id));
+  await exigirAcao('experimentos');
+  const db = await banco();
+  const ref = (await col()).doc(String(id));
   const d = await ref.get();
   const e = { ...(d.data() as Experimento), id: d.id };
   const r = e.resultado;

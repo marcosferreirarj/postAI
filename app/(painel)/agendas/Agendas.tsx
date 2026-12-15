@@ -7,6 +7,7 @@ import { ALERTAS_PERCENTUAIS, ESTIMATIVA_POR_FORMATO, PAUSA, type ConfigOrcament
 import type { Agenda, Fila } from '@/lib/tipos';
 import { alternarAgenda, criarAgenda, excluirAgenda, salvarTetoEAlertas } from '../acoes';
 import { avisar } from '../Avisos';
+import { SoCusto } from '../Plano';
 import { DN, Icone, dinheiro } from '../ui';
 
 const EST: Record<Fila, number> = { post: ESTIMATIVA_POR_FORMATO.carrossel, video: ESTIMATIVA_POR_FORMATO.reel_hibrido };
@@ -91,8 +92,11 @@ export function NovaAgenda({ gasto, teto }: { gasto: number; teto: number }) {
               <b>
                 {pm} {fila === 'post' ? 'posts' : 'Reels'} por mês
               </b>
-              , reservando <b>≈ {dinheiro(pm * est)}</b> do teto
-              {gasto + pm * est > teto * PAUSA && <b style={{ color: 'var(--bad)' }}> · passa do teto!</b>}.
+              <SoCusto>
+                , reservando <b>≈ {dinheiro(pm * est)}</b> do teto
+                {gasto + pm * est > teto * PAUSA && <b style={{ color: 'var(--bad)' }}> · passa do teto!</b>}
+              </SoCusto>
+              .
             </>
           ) : (
             'Escolha pelo menos um dia e um horário.'

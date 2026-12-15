@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { proximaVaga } from '@/lib/agenda';
-import { atividadeDeHoje, contarComentariosPendentes, custosDosItens, lerAutonomiaCache, lerMesCache, listarAcoesAuto, lerOrcamentoCache, lerPerfilCache, listarAgendas, listarItens, listarTemasCache } from '@/lib/dados';
+import { atividadeDeHoje, contarComentariosPendentes, custosDosItens, lerAutonomiaCache, lerMesCache, listarAcoesAuto, lerOrcamentoCache, lerPerfilCache, lerUsoCache, listarAgendas, listarItens, listarTemasCache } from '@/lib/dados';
+import { pode } from '@/lib/clientes';
+import { exigirContexto } from '@/lib/contexto';
 import { estadoInstancia } from '@/lib/evolutionPainel';
 import { linksDoItem } from '@/lib/midiaPainel';
 import { NOMES_PRESET } from '@/lib/autonomia';
@@ -17,18 +19,21 @@ const DIA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sába
 const estadoWhats = () => Promise.race([estadoInstancia(), new Promise<{ estado: string }>((r) => setTimeout(() => r({ estado: 'sem resposta' }), 4000))]);
 
 export default async function Inicio() {
-  const [itens, perfil, { mes }, orc, temas, agendas, saude, whats, autonomia, acoes, comentarios] = await Promise.all([
+  const { cliente } = await exigirContexto();
+  const dono = !cliente.limites;
+  const [itens, perfil, { mes }, orc, temas, agendas, saude, whats, autonomia, acoes, comentarios, uso] = await Promise.all([
     listarItens(100),
     lerPerfilCache(),
     lerMesCache(),
     lerOrcamentoCache(),
     listarTemasCache(),
     listarAgendas(),
-    conferirSaude(),
-    estadoWhats(),
+    dono ? conferirSaude() : null,
+    dono ? estadoWhats() : null,
     lerAutonomiaCache(),
     listarAcoesAuto(20),
     contarComentariosPendentes(),
+    lerUsoCache(),
   ]);
   const hojeSp = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
   const acoesHoje = acoes.filter((a) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(a.em)) === hojeSp);
@@ -42,17 +47,26 @@ export default async function Inicio() {
   ]);
   const thumb = (k: number) => midias[k]?.[0];
 
-  const proc = saude.firestore.ok && 'processador' in saude.firestore ? (saude.firestore.processador as { vistoEm?: string; ffmpeg?: string; whisper?: string } | null) : null;
+  const proc = saude?.firestore.ok && 'processador' in saude.firestore ? (saude.firestore.processador as { vistoEm?: string; ffmpeg?: string; whisper?: string } | null) : null;
   const vistoMin = proc?.vistoEm ? Math.round((Date.now() - Date.parse(proc.vistoEm)) / 60_000) : null;
   const procOk = vistoMin !== null && vistoMin < 5;
-  const waOk = whats.estado === 'open';
-  const passos: [string, boolean, string][] = [
+  const waOk = whats?.estado === 'open';
+  const passosDono: [string, boolean, string][] = [
     ['Painel e processador no ar', procOk, '/'],
     ['Conectar o Instagram', !!perfil.tokenCifrado, '/configuracoes?aba=instagram'],
     ['Cadastrar seu WhatsApp', !!perfil.numeroWhatsapp, '/configuracoes?aba=whatsapp'],
     ['Ler o QR do WhatsApp', waOk, '/configuracoes?aba=whatsapp'],
     ['Criar um tema e uma agenda', temas.length > 0 && agendas.length > 0, temas.length ? '/agendas' : '/ideias?aba=temas'],
   ];
+  const passos: [string, boolean, string][] = dono
+    ? passosDono
+    : [
+        ['Contar sobre o negócio', !!perfil.sobreNegocio?.trim(), '/configuracoes?aba=tom'],
+        ['Enviar o logo e as cores', !!perfil.logoMime, '/configuracoes?aba=marca'],
+        ['Conectar o Instagram', !!perfil.tokenCifrado, '/configuracoes?aba=instagram'],
+        ['Cadastrar seu WhatsApp', !!perfil.numeroWhatsapp, '/configuracoes?aba=whatsapp'],
+        ['Criar o primeiro post', itens.length > 0, '/ideias'],
+      ];
   const feitos = passos.filter((s) => s[1]).length;
 
   const agora = new Date();
@@ -79,7 +93,7 @@ export default async function Inicio() {
             </span>
             <h2 style={{ fontSize: 18 }}>Falta pouco para o postAI publicar sozinho</h2>
             <p className="small mu" style={{ margin: 0 }}>
-              Sem o token do Instagram nada é publicado. Sem o WhatsApp, a aprovação fica só aqui no painel.
+              {dono ? 'Sem o token do Instagram nada é publicado. Sem o WhatsApp, a aprovação fica só aqui no painel.' : 'Faça na ordem que preferir. Sem o Instagram nada é publicado; com o WhatsApp, você aprova cada post pela conversa.'}
             </p>
             <div className="bar" style={{ height: 6 }}>
               <i style={{ width: `${feitos * 20}%` }} />
@@ -121,22 +135,37 @@ export default async function Inicio() {
             Revisar fila →
           </Link>
         </div>
-        <div className="card">
-          <span className="small mu">Gasto do mês</span>
-          <span className="big">
-            {dinheiro(mes.real)}{' '}
-            <span style={{ fontSize: 15, fontWeight: 500 }} className="mu">
-              / {dinheiro(orc.teto).replace('R$ ', '')}
+        {cliente.limites ? (
+          <div className="card">
+            <span className="small mu">Posts usados no mês</span>
+            <span className="big">
+              {uso.post + uso.video}{' '}
+              <span style={{ fontSize: 15, fontWeight: 500 }} className="mu">
+                / {cliente.limites.posts + cliente.limites.reels}
+              </span>
             </span>
-          </span>
-          <div className="bar" role="progressbar" aria-label="Gasto do mês" aria-valuenow={Math.round((mes.real / orc.teto) * 100)} aria-valuemin={0} aria-valuemax={100}>
-            <i style={{ width: `${Math.min(100, (mes.real / orc.teto) * 100)}%` }} />
-            <b style={{ left: '95%' }} title="Pausa" />
+            <Link href="/uso" className="small" style={{ fontWeight: 600 }}>
+              Ver o uso →
+            </Link>
           </div>
-          <span className="xs mu">
-            Reservado {dinheiro(mes.reservado)} · pausa em {dinheiro(orc.teto * PAUSA)}
-          </span>
-        </div>
+        ) : (
+          <div className="card">
+            <span className="small mu">Gasto do mês</span>
+            <span className="big">
+              {dinheiro(mes.real)}{' '}
+              <span style={{ fontSize: 15, fontWeight: 500 }} className="mu">
+                / {dinheiro(orc.teto).replace('R$ ', '')}
+              </span>
+            </span>
+            <div className="bar" role="progressbar" aria-label="Gasto do mês" aria-valuenow={Math.round((mes.real / orc.teto) * 100)} aria-valuemin={0} aria-valuemax={100}>
+              <i style={{ width: `${Math.min(100, (mes.real / orc.teto) * 100)}%` }} />
+              <b style={{ left: '95%' }} title="Pausa" />
+            </div>
+            <span className="xs mu">
+              Reservado {dinheiro(mes.reservado)} · pausa em {dinheiro(orc.teto * PAUSA)}
+            </span>
+          </div>
+        )}
         <div className="card">
           <span className="small mu">Próxima publicação</span>
           {prox ? (
@@ -163,9 +192,11 @@ export default async function Inicio() {
         <div className="card">
           <span className="small mu">Ainda cabe no mês</span>
           <span style={{ fontSize: 18, fontWeight: 600 }}>
-            ≈ {Math.floor(livre / ESTIMATIVA_POR_FORMATO.reel_hibrido)} Reels ou {Math.floor(livre / ESTIMATIVA_POR_FORMATO.carrossel)} carrosséis
+            {cliente.limites
+              ? `${Math.max(0, cliente.limites.posts - uso.post)} posts e ${Math.max(0, cliente.limites.reels - uso.video)} Reels`
+              : `≈ ${Math.floor(livre / ESTIMATIVA_POR_FORMATO.reel_hibrido)} Reels ou ${Math.floor(livre / ESTIMATIVA_POR_FORMATO.carrossel)} carrosséis`}
           </span>
-          <span className="xs mu">Pela reserva estimada de cada formato</span>
+          <span className="xs mu">{cliente.limites ? 'Do seu plano, até a virada do mês' : 'Pela reserva estimada de cada formato'}</span>
         </div>
       </section>
 
@@ -180,10 +211,12 @@ export default async function Inicio() {
                 {comentarios} comentário(s)
               </Link>
             )}
-            <Link href="/piloto" className="chip c-vi" style={{ textDecoration: 'none' }}>
-              <Icone n="bolt" s={14} />
-              Nível: {autonomia.preset === 'personalizado' ? 'Personalizado' : NOMES_PRESET[autonomia.preset].nome}
-            </Link>
+            {pode(cliente, 'piloto') && (
+              <Link href="/piloto" className="chip c-vi" style={{ textDecoration: 'none' }}>
+                <Icone n="bolt" s={14} />
+                Nível: {autonomia.preset === 'personalizado' ? 'Personalizado' : NOMES_PRESET[autonomia.preset].nome}
+              </Link>
+            )}
             <Link href="/aprovacoes" className="small" style={{ marginLeft: 'auto', fontWeight: 600 }}>
               Abrir fila completa
             </Link>
@@ -236,24 +269,32 @@ export default async function Inicio() {
           )}
         </section>
         <div style={{ flex: '1 1 300px', display: 'flex', flexDirection: 'column', gap: 22 }}>
-          <section className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'center' }}>
-              <h2>Saúde do sistema</h2>
-              <span className="xs mu" style={{ marginLeft: 'auto' }}>
-                {vistoMin === null ? 'sem sinal' : vistoMin < 1 ? 'visto agora' : `visto há ${vistoMin} min`}
-              </span>
-            </div>
-            <Estado ok={procOk} nome="Processador (VM)" valor={procOk ? 'online' : 'parado'} forte={!procOk} />
-            <Estado ok={saude.firestore.ok} nome="Firestore" valor={saude.firestore.ok ? 'ok' : 'erro'} forte={!saude.firestore.ok} />
-            <Estado
-              ok={!!proc?.ffmpeg && !/ausente/.test(proc.ffmpeg)}
-              nome="FFmpeg e whisper.cpp"
-              valor={proc?.ffmpeg ? `${proc.ffmpeg.match(/version (\S+)/)?.[1] ?? '?'} · ${proc.whisper ? 'ok' : 'sem whisper'}` : '—'}
-            />
-            <Estado ok={waOk} nome="WhatsApp" valor={waOk ? 'conectado' : 'desconectado'} forte />
-            <Estado ok={!!perfil.tokenCifrado} aviso nome="Instagram" valor={perfil.tokenCifrado ? `@${perfil.username}` : 'sem token'} forte />
-          </section>
-          {acoesHoje.length > 0 && (
+          {saude ? (
+            <section className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center' }}>
+                <h2>Saúde do sistema</h2>
+                <span className="xs mu" style={{ marginLeft: 'auto' }}>
+                  {vistoMin === null ? 'sem sinal' : vistoMin < 1 ? 'visto agora' : `visto há ${vistoMin} min`}
+                </span>
+              </div>
+              <Estado ok={procOk} nome="Processador (VM)" valor={procOk ? 'online' : 'parado'} forte={!procOk} />
+              <Estado ok={saude.firestore.ok} nome="Firestore" valor={saude.firestore.ok ? 'ok' : 'erro'} forte={!saude.firestore.ok} />
+              <Estado
+                ok={!!proc?.ffmpeg && !/ausente/.test(proc.ffmpeg)}
+                nome="FFmpeg e whisper.cpp"
+                valor={proc?.ffmpeg ? `${proc.ffmpeg.match(/version (\S+)/)?.[1] ?? '?'} · ${proc.whisper ? 'ok' : 'sem whisper'}` : '—'}
+              />
+              <Estado ok={waOk} nome="WhatsApp" valor={waOk ? 'conectado' : 'desconectado'} forte />
+              <Estado ok={!!perfil.tokenCifrado} aviso nome="Instagram" valor={perfil.tokenCifrado ? `@${perfil.username}` : 'sem token'} forte />
+            </section>
+          ) : (
+            <section className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <h2>Conexões</h2>
+              <Estado ok={!!perfil.tokenCifrado} aviso nome="Instagram" valor={perfil.tokenCifrado ? `@${perfil.username}` : 'não conectado'} forte />
+              <Estado ok={!!perfil.numeroWhatsapp} aviso nome="WhatsApp de aprovação" valor={perfil.numeroWhatsapp ? 'cadastrado' : 'sem número'} forte />
+            </section>
+          )}
+          {pode(cliente, 'piloto') && acoesHoje.length > 0 && (
             <section className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center' }}>
                 <h2>Ações automáticas de hoje</h2>

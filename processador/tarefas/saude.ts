@@ -16,6 +16,6 @@ export async function saude(): Promise<string> {
     }
   }
   whisper ||= await versaoWhisper();
-  await db().doc('sistema/processador').set({ vistoEm: agoraIso(), inicio, ffmpeg, whisper }, { merge: true });
+  await db().doc('sistema/processador').set({ vistoEm: agoraIso(), inicio, ffmpeg, whisper, emailLigado: !!process.env.RESEND_API_KEY }, { merge: true });
   return `${ffmpeg.slice(0, 30)}; ${whisper}`;
 }

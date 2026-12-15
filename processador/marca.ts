@@ -4,13 +4,14 @@ import { join } from 'node:path';
 import { LOGO_CHAVE } from '../lib/perfil.ts';
 import type { LogoEm, Perfil, Print } from '../lib/tipos.ts';
 import type { PrintArquivo } from './ffmpeg.ts';
-import { db } from './firestore.ts';
+import { chaveFixa } from '../lib/bancoMarca.ts';
+import { db, marcaAtual } from './firestore.ts';
 import { baixarArquivo } from './midia.ts';
 
 /** A logo, se existe e o perfil a quer em algum de `onde`; senão null. Pequena: baixa a cada uso. */
 export async function logoPara(perfil: Perfil, ...onde: LogoEm[]): Promise<{ bytes: Buffer; mime: string } | null> {
   if (!perfil.logoMime || !onde.some((o) => perfil.logoEm.includes(o))) return null;
-  return { bytes: await baixarArquivo(LOGO_CHAVE), mime: perfil.logoMime };
+  return { bytes: await baixarArquivo(chaveFixa(marcaAtual(), LOGO_CHAVE)), mime: perfil.logoMime };
 }
 
 export async function logoEmArquivo(bytes: Buffer, dir: string): Promise<string> {

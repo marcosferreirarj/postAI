@@ -1,3 +1,4 @@
+import { exigirContexto } from '@/lib/contexto';
 import { custoMedioPorFormato, lerAutonomiaCache, lerConfigNotificacoes, lerMesCache, lerOrcamentoCache, listarCatalogo } from '@/lib/dados';
 import { PAUSA } from '@/lib/orcamento';
 import { FORMATOS } from '@/lib/tipos';
@@ -8,6 +9,7 @@ import { Cabecalho, FMT, Icone, dinheiro } from '../ui';
 const num = (v: number) => (v ? `R$ ${String(v).replace('.', ',')}` : '—');
 
 export default async function Custos() {
+  await exigirContexto('custos');
   const [precos, medias, { mes }, orc, notif, auto] = await Promise.all([listarCatalogo(), custoMedioPorFormato(), lerMesCache(), lerOrcamentoCache(), lerConfigNotificacoes(), lerAutonomiaCache()]);
   const respostas = mes.categorias?.respostas ?? 0;
   const sub = auto.respostas.sublimiteMes;

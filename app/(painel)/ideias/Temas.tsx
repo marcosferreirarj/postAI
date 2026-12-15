@@ -6,17 +6,19 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useEffectEvent, useState, useTransition } from 'react';
 import { ESTIMATIVA_PAUTA, IDEIAS_POR_PAUTA } from '@/lib/pauta';
-import { destinosDe, FORMATOS, type Destino, type Formato, type Tema } from '@/lib/tipos';
+import { destinosDe, type Destino, type Formato, type Tema } from '@/lib/tipos';
 import { SeletorPrints, type PrintResumo } from '../SeletorPrints';
 import { MAX_SERIE } from '@/lib/capa';
 import { analisarReferencia, criarTema, excluirTema, gerarAgora, gerarPauta, restaurarTema } from '../acoes';
 import { juntarBriefing } from '@/lib/referencia';
 import { AnexoReferencia, custoReferencia, montarReferencia } from './AnexoReferencia';
 import { avisar } from '../Avisos';
+import { SoCusto, usePlano } from '../Plano';
 import { FMT, Icone, NOME_DESTINO, PublicarEm, dinheiro } from '../ui';
 
 export function Temas({ temas, gerando, conectado, prints }: { temas: Tema[]; /** Ids dos temas com a pauta em geração no servidor. */ gerando: string[]; conectado: Partial<Record<Destino, boolean>>; prints: PrintResumo[] }) {
   const router = useRouter();
+  const { tem, formatos } = usePlano();
   const [emTransicao, iniciar] = useTransition();
   const [novo, setNovo] = useState({ tema: '', briefing: '', formato: 'imagem' as Formato, prioridade: 3, destinos: ['instagram'] as Destino[], prints: [] as string[], pauta: true, serie: '' });
   const [gerandoPauta, setGerandoPauta] = useState('');
@@ -90,7 +92,7 @@ export function Temas({ temas, gerando, conectado, prints }: { temas: Tema[]; /*
                     {pauta.length ? `${pauta.length} ${pauta.length === 1 ? 'ideia' : 'ideias'} na pauta · próxima: ${pauta[0]!.titulo}` : 'Pauta vazia: sai no modo livre'}
                   </span>
                 </div>
-                <button type="button" className="btn2 sm" disabled={pendente || gerandoEste} onClick={() => pedirPauta(t.id)} title={`≈ ${dinheiro(ESTIMATIVA_PAUTA)}`}>
+                <button type="button" className="btn2 sm" disabled={pendente || gerandoEste} onClick={() => pedirPauta(t.id)} title={tem('custos') ? `≈ ${dinheiro(ESTIMATIVA_PAUTA)}` : undefined}>
                   {gerandoEste ? (
                     <>
                       <span className="spin" />
@@ -169,7 +171,7 @@ export function Temas({ temas, gerando, conectado, prints }: { temas: Tema[]; /*
                 Analisando…
               </>
             ) : (
-              `Analisar referência · ≈ ${dinheiro(custoReferencia(referencia))}`
+              `Analisar referência${tem('custos') ? ` · ≈ ${dinheiro(custoReferencia(referencia))}` : ''}`
             )}
           </button>
         )}
@@ -189,7 +191,7 @@ export function Temas({ temas, gerando, conectado, prints }: { temas: Tema[]; /*
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <b className="small">Formato</b>
           <div className="seg" style={{ gridTemplateColumns: 'repeat(2,minmax(0,1fr))' }}>
-            {FORMATOS.map((k) => (
+            {formatos.map((k) => (
               <button key={k} type="button" className={novo.formato === k ? 'on' : ''} aria-pressed={novo.formato === k} onClick={() => setNovo({ ...novo, formato: k })}>
                 {FMT[k].n}
               </button>
@@ -206,7 +208,7 @@ export function Temas({ temas, gerando, conectado, prints }: { temas: Tema[]; /*
             ))}
           </div>
         </div>
-        {novo.formato !== 'reel_omni' && <SeletorPrints prints={prints} valor={novo.prints} onChange={(v) => setNovo({ ...novo, prints: v })} />}
+        {tem('prints') && novo.formato !== 'reel_omni' && <SeletorPrints prints={prints} valor={novo.prints} onChange={(v) => setNovo({ ...novo, prints: v })} />}
         {video && (
           <label className="f">
             <span>
@@ -221,11 +223,11 @@ export function Temas({ temas, gerando, conectado, prints }: { temas: Tema[]; /*
         {video && <PublicarEm valor={novo.destinos} onChange={(d) => setNovo({ ...novo, destinos: d })} conectado={conectado} />}
         <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <input type="checkbox" checked={novo.pauta} onChange={(e) => setNovo({ ...novo, pauta: e.target.checked })} />
-          Gerar pauta com IA ({IDEIAS_POR_PAUTA} ideias) · ≈ {dinheiro(ESTIMATIVA_PAUTA)}
+          Gerar pauta com IA ({IDEIAS_POR_PAUTA} ideias)<SoCusto> · ≈ {dinheiro(ESTIMATIVA_PAUTA)}</SoCusto>
         </label>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span className="xs mu" style={{ flex: 1 }}>
-            Reserva por item: {dinheiro(FMT[novo.formato].est)}
+            <SoCusto>Reserva por item: {dinheiro(FMT[novo.formato].est)}</SoCusto>
           </span>
           <button className="btn" disabled={pendente}>
             Adicionar tema

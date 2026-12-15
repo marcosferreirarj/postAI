@@ -6,6 +6,8 @@ import type { R } from './gemini.ts';
 const GRAPH = 'https://graph.instagram.com/v27.0';
 
 type Params = Record<string, string>;
+/** Mensagens vão em JSON, com o token no cabeçalho. */
+type Corpo = Params | { json: object };
 
 /** Parâmetros dos containers. Filho de carrossel não leva `is_ai_generated` (a API recusa). `capaUrl`: capa do Reel. */
 export function paramsDoItem(item: Pick<Item, 'formato' | 'legenda' | 'feitoComIa'> & { textoAlt?: string }, urls: string[], capaUrl?: string): { filhos: Params[]; pai: Params } {
@@ -24,11 +26,12 @@ export function paramsDoItem(item: Pick<Item, 'formato' | 'legenda' | 'feitoComI
   return { filhos: [], pai: { media_type: 'REELS', video_url: urls[0] ?? '', caption: item.legenda, share_to_feed: 'true', ...(capaUrl ? { cover_url: capaUrl } : {}), ...ia } };
 }
 
-async function graph(caminho: string, token: string, corpo?: Params, base = GRAPH, metodo?: 'DELETE'): Promise<R<{ json: Record<string, unknown> }>> {
+async function graph(caminho: string, token: string, corpo?: Corpo, base = GRAPH, metodo?: 'DELETE'): Promise<R<{ json: Record<string, unknown> }>> {
   try {
     const url = new URL(`${base}${caminho}`);
     let init: RequestInit = { signal: AbortSignal.timeout(60_000), ...(metodo ? { method: metodo } : {}) };
-    if (corpo) init = { ...init, method: 'POST', body: new URLSearchParams({ ...corpo, access_token: token }) };
+    if (corpo && typeof corpo.json === 'object') init = { ...init, method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(corpo.json) };
+    else if (corpo) init = { ...init, method: 'POST', body: new URLSearchParams({ ...(corpo as Params), access_token: token }) };
     else url.searchParams.set('access_token', token);
     const r = await fetch(url, init);
     const json = ((await r.json().catch(() => null)) ?? {}) as Record<string, unknown>;
@@ -207,3 +210,16 @@ export async function apagarComentario(id: string, token: string): Promise<R<obj
   const r = await graph(`/${id}`, token, undefined, GRAPH, 'DELETE');
   return r.ok || /\(100\)|does not exist/i.test(r.erro) ? { ok: true } : r;
 }
+
+/* ---------- Direct (instagram_business_manage_messages) ---------- */
+
+/** Uma mensagem: em resposta a um comentário (`comment_id`, uma por comentário, até 7 dias) ou a uma pessoa (`id`, até 24 h). */
+export async function enviarMensagem(igId: string, token: string, para: { comment_id: string } | { id: string }, texto: string): Promise<R<{ id: string }>> {
+  const r = await graph(`/${igId}/messages`, token, { json: { recipient: para, message: { text: texto } } });
+  return r.ok ? { ok: true, id: String(r.json.message_id ?? '') } : r;
+}
+
+export const conversasDaConta = (token: string) => graph('/me/conversations?platform=instagram&fields=id,updated_time,participants&limit=30', token);
+
+/** A Meta só detalha as 20 mensagens mais novas de cada conversa. */
+export const mensagensDaConversa = (id: string, token: string) => graph(`/${encodeURIComponent(id)}?fields=messages.limit(20){id,created_time,from,to,message}`, token);

@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { pode } from '@/lib/clientes';
+import { exigirContexto } from '@/lib/contexto';
 import { lerMetricas, lerPerfilCache } from '@/lib/dados';
 import { FAIXAS, aprendizados, custoPorGrupo, custoPorResultado, engajamento, gradeHorarios, kpis, melhoresHorarios, serieAlcance, type Periodo } from '@/lib/metricas';
 import { BotoesRemix } from '../ideias/Remix';
@@ -21,6 +23,7 @@ function Variacao({ v, pp }: { v: number | null; pp?: boolean }) {
 export default async function Resultados({ searchParams }: { searchParams: Promise<{ p?: string }> }) {
   const p: Periodo = (await searchParams).p === '7' ? 7 : 30;
   const [perfil, { posts, conta, pares }] = await Promise.all([lerPerfilCache(), lerMetricas(2 * p)]);
+  const custos = pode((await exigirContexto()).cliente, 'custos');
   const k = kpis(posts, conta, p);
   const serie = conta ? serieAlcance(conta, p) : [];
   const maxSerie = Math.max(1, ...serie.map((s) => s.valor));
@@ -77,7 +80,7 @@ export default async function Resultados({ searchParams }: { searchParams: Promi
         <div className="card">
           <span className="small mu">Seguidores ganhos</span>
           <span className="big">{k.seguidores === null ? '—' : `+${n(k.seguidores)}`}</span>
-          <span className="small mu">{k.custoPorSeguidor === null ? 'a Meta só informa com 100+ seguidores' : `custo de IA por seguidor: ${dinheiro(k.custoPorSeguidor)}`}</span>
+          <span className="small mu">{k.seguidores === null || (custos && k.custoPorSeguidor === null) ? 'a Meta só informa com 100+ seguidores' : custos ? `custo de IA por seguidor: ${dinheiro(k.custoPorSeguidor!)}` : 'no período'}</span>
         </div>
       </section>
 
@@ -127,64 +130,66 @@ export default async function Resultados({ searchParams }: { searchParams: Promi
         </section>
       </div>
 
-      <section className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div>
-          <h2>Custo por resultado</h2>
-          <p className="small mu" style={{ margin: '4px 0 0' }}>
-            Custo de IA dos posts do período dividido pelo que eles trouxeram (soma dos custos ÷ soma dos resultados). Seguidores por post são parciais: a Meta só informa para alguns tipos de mídia, e um seguidor pode ter vindo de outra coisa.
-          </p>
-        </div>
-        <div className="kp" style={{ margin: 0 }}>
-          {(
-            [
-              ['Por mil alcançados', cpr.porMil],
-              ['Por salvamento', cpr.porSalvamento],
-              ['Por interação', cpr.porInteracao],
-              ['Por seguidor ganho', cpr.porSeguidor],
-            ] as const
-          ).map(([rotulo, v]) => (
-            <div key={rotulo} className="card">
-              <span className="small mu">{rotulo}</span>
-              <span className="big">{rs(v)}</span>
-            </div>
-          ))}
-        </div>
-        {k.posts.length > 0 && (
-          <div className="row" style={{ alignItems: 'flex-start' }}>
+      {custos && (
+        <section className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div>
+            <h2>Custo por resultado</h2>
+            <p className="small mu" style={{ margin: '4px 0 0' }}>
+              Custo de IA dos posts do período dividido pelo que eles trouxeram (soma dos custos ÷ soma dos resultados). Seguidores por post são parciais: a Meta só informa para alguns tipos de mídia, e um seguidor pode ter vindo de outra coisa.
+            </p>
+          </div>
+          <div className="kp" style={{ margin: 0 }}>
             {(
               [
-                ['Por formato', porFormato],
-                ['Por tema', porTema],
+                ['Por mil alcançados', cpr.porMil],
+                ['Por salvamento', cpr.porSalvamento],
+                ['Por interação', cpr.porInteracao],
+                ['Por seguidor ganho', cpr.porSeguidor],
               ] as const
-            ).map(([rotulo, linhas]) => (
-              <div key={rotulo} className="scroll" style={{ flex: '1 1 340px' }}>
-                <table>
-                  <thead>
-                    <tr>
-                      <th scope="col">{rotulo}</th>
-                      <th scope="col" className="num">Posts</th>
-                      <th scope="col" className="num">Custo</th>
-                      <th scope="col" className="num">R$/mil alc.</th>
-                      <th scope="col" className="num">R$/salvo</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {linhas.map((l) => (
-                      <tr key={l.grupo}>
-                        <th scope="row" style={{ fontWeight: 500 }}>{l.grupo}</th>
-                        <td className="num">{l.n}</td>
-                        <td className="num">{dinheiro(l.r.custo)}</td>
-                        <td className="num">{rs(l.r.porMil)}</td>
-                        <td className="num">{rs(l.r.porSalvamento)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            ).map(([rotulo, v]) => (
+              <div key={rotulo} className="card">
+                <span className="small mu">{rotulo}</span>
+                <span className="big">{rs(v)}</span>
               </div>
             ))}
           </div>
-        )}
-      </section>
+          {k.posts.length > 0 && (
+            <div className="row" style={{ alignItems: 'flex-start' }}>
+              {(
+                [
+                  ['Por formato', porFormato],
+                  ['Por tema', porTema],
+                ] as const
+              ).map(([rotulo, linhas]) => (
+                <div key={rotulo} className="scroll" style={{ flex: '1 1 340px' }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">{rotulo}</th>
+                        <th scope="col" className="num">Posts</th>
+                        <th scope="col" className="num">Custo</th>
+                        <th scope="col" className="num">R$/mil alc.</th>
+                        <th scope="col" className="num">R$/salvo</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {linhas.map((l) => (
+                        <tr key={l.grupo}>
+                          <th scope="row" style={{ fontWeight: 500 }}>{l.grupo}</th>
+                          <td className="num">{l.n}</td>
+                          <td className="num">{dinheiro(l.r.custo)}</td>
+                          <td className="num">{rs(l.r.porMil)}</td>
+                          <td className="num">{rs(l.r.porSalvamento)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="row">
         <section className="card pad" style={{ flex: '2 1 560px', display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -198,9 +203,13 @@ export default async function Resultados({ searchParams }: { searchParams: Promi
                     <th scope="col" className="num">Alcance</th>
                     <th scope="col" className="num">Engaj.</th>
                     <th scope="col" className="num">Salvos</th>
-                    <th scope="col" className="num">Custo IA</th>
-                    <th scope="col" className="num">R$/mil alc.</th>
-                    <th scope="col" className="num">R$/salvo</th>
+                    {custos && (
+                      <>
+                        <th scope="col" className="num">Custo IA</th>
+                        <th scope="col" className="num">R$/mil alc.</th>
+                        <th scope="col" className="num">R$/salvo</th>
+                      </>
+                    )}
                     <th scope="col">
                       <span className="sr-only">Remix</span>
                     </th>
@@ -215,9 +224,13 @@ export default async function Resultados({ searchParams }: { searchParams: Promi
                       <td className="num">{n(t.metricas.reach ?? 0)}</td>
                       <td className="num">{pct(engajamento([t]))}</td>
                       <td className="num">{n(t.metricas.saved ?? 0)}</td>
-                      <td className="num">{dinheiro(t.custo)}</td>
-                      <td className="num">{rs(custoPorResultado([t]).porMil)}</td>
-                      <td className="num">{rs(custoPorResultado([t]).porSalvamento)}</td>
+                      {custos && (
+                        <>
+                          <td className="num">{dinheiro(t.custo)}</td>
+                          <td className="num">{rs(custoPorResultado([t]).porMil)}</td>
+                          <td className="num">{rs(custoPorResultado([t]).porSalvamento)}</td>
+                        </>
+                      )}
                       <td>
                         <BotoesRemix id={t.id} formato={t.formato} pode={{ ok: true }} />
                       </td>
@@ -264,7 +277,7 @@ export default async function Resultados({ searchParams }: { searchParams: Promi
                   <th scope="col" className="num">Alcance</th>
                   <th scope="col" className="num">Salvos</th>
                   <th scope="col" className="num">Engaj.</th>
-                  <th scope="col" className="num">Custo IA</th>
+                  {custos && <th scope="col" className="num">Custo IA</th>}
                 </tr>
               </thead>
               <tbody>
@@ -284,7 +297,7 @@ export default async function Resultados({ searchParams }: { searchParams: Promi
                         <td className="num">{n(m.reach ?? 0)}{marca}</td>
                         <td className="num">{n(m.saved ?? 0)}{marca}</td>
                         <td className="num">{m.reach ? pct((m.total_interactions ?? 0) / m.reach) : '—'}</td>
-                        <td className="num">{dinheiro(post.custo)}</td>
+                        {custos && <td className="num">{dinheiro(post.custo)}</td>}
                       </tr>
                     );
                   }),

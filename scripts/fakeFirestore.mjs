@@ -25,7 +25,11 @@ class Ref {
     this.path = caminho;
     this.id = caminho.split('/').at(-1);
   }
+  collection(nome) {
+    return new Consulta(this.db, `${this.path}/${nome}`);
+  }
   async get() {
+    this.db.docsLidos++;
     return new Snap(this, copia(this.db.docs.get(this.path)));
   }
   async set(d, o) {
@@ -52,8 +56,8 @@ const OPS = {
 };
 
 class Consulta {
-  constructor(db, colecao, filtros = [], lim = Infinity, ordem = null) {
-    Object.assign(this, { db, colecao, filtros, lim, ordem });
+  constructor(db, colecao, filtros = [], lim = Infinity, ordem = null, grupo = false) {
+    Object.assign(this, { db, colecao, filtros, lim, ordem, grupo });
   }
   doc(id = `auto${++auto}`) {
     return new Ref(this.db, `${this.colecao}/${id}`);
@@ -64,18 +68,18 @@ class Consulta {
     return r;
   }
   where(campo, op, valor) {
-    return new Consulta(this.db, this.colecao, [...this.filtros, [campo, op, valor]], this.lim, this.ordem);
+    return new Consulta(this.db, this.colecao, [...this.filtros, [campo, op, valor]], this.lim, this.ordem, this.grupo);
   }
   limit(n) {
-    return new Consulta(this.db, this.colecao, this.filtros, n, this.ordem);
+    return new Consulta(this.db, this.colecao, this.filtros, n, this.ordem, this.grupo);
   }
   orderBy(campo, dir = 'asc') {
-    return new Consulta(this.db, this.colecao, this.filtros, this.lim, [campo, dir]);
+    return new Consulta(this.db, this.colecao, this.filtros, this.lim, [campo, dir], this.grupo);
   }
   async get() {
     this.db.leituras++;
     let docs = [...this.db.docs.entries()]
-      .filter(([p]) => p.startsWith(`${this.colecao}/`) && p.split('/').length === this.colecao.split('/').length + 1)
+      .filter(([p]) => (this.grupo ? p.split('/').at(-2) === this.colecao : p.startsWith(`${this.colecao}/`) && p.split('/').length === this.colecao.split('/').length + 1))
       .filter(([, d]) => this.filtros.every(([c, op, v]) => OPS[op](campo(d, c), v)))
       .map(([p, d]) => new Snap(new Ref(this.db, p), copia(d)));
     if (this.ordem) {
@@ -83,6 +87,7 @@ class Consulta {
       docs.sort((a, b) => (a.get(c) < b.get(c) ? -1 : a.get(c) > b.get(c) ? 1 : 0) * (dir === 'desc' ? -1 : 1));
     }
     docs = docs.slice(0, this.lim);
+    this.db.docsLidos += Math.max(1, docs.length);
     return { docs, empty: !docs.length, size: docs.length };
   }
   count() {
@@ -98,9 +103,14 @@ class Consulta {
 export class FakeFirestore {
   docs = new Map();
   leituras = 0;
+  /** Leituras cobradas pelo Firestore: 1 por documento, no mínimo 1 por consulta. */
+  docsLidos = 0;
   settings() {}
   collection(nome) {
     return new Consulta(this, nome);
+  }
+  collectionGroup(nome) {
+    return new Consulta(this, nome, [], Infinity, null, true);
   }
   doc(caminho) {
     return new Ref(this, caminho);
@@ -133,6 +143,9 @@ export class FakeFirestore {
       commit: async () => gravacoes.forEach((g) => g()),
     };
     return b;
+  }
+  async recursiveDelete(ref) {
+    for (const p of [...this.docs.keys()]) if (p === ref.path || p.startsWith(`${ref.path}/`)) this.docs.delete(p);
   }
   async getAll(...refs) {
     return Promise.all(refs.map((r) => r.get()));

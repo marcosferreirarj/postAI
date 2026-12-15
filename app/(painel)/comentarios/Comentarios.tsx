@@ -6,6 +6,7 @@ import { useState, useTransition } from 'react';
 import type { Comentario } from '@/lib/comentarios';
 import { desfazerNoComentario, ignorarComentario, publicarResposta, sugerirResposta } from '../acoesComentarios';
 import { avisar } from '../Avisos';
+import { SoCusto } from '../Plano';
 import { fdata } from '../ui';
 
 const CATEGORIA: Record<string, string> = { elogio: 'Elogio', pergunta: 'Pergunta', preco: 'Preço/compra', reclamacao: 'Reclamação', sensivel: 'Sensível', spam: 'Spam' };
@@ -29,6 +30,13 @@ function Cartao({ c }: { c: Comentario }) {
         </span>
       </header>
       <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{c.texto}</p>
+
+      {c.dm && (
+        <p className="small" style={{ margin: 0, color: c.dm.estado === 'erro' ? 'var(--bad)' : undefined }}>
+          <b>{c.dm.estado === 'enviada' ? 'Recebeu a mensagem no Direct' : c.dm.estado === 'enviando' ? 'Mensagem no Direct saindo…' : 'A mensagem no Direct não saiu'}</b>
+          {c.dm.erro && `: ${c.dm.erro}`}
+        </p>
+      )}
 
       {publicada && r && (
         <div className="small" style={{ padding: '8px 12px', borderRadius: 8, background: 'var(--vis)' }}>
@@ -58,7 +66,7 @@ function Cartao({ c }: { c: Comentario }) {
                 })
               }
             >
-              Sugerir resposta (≈ R$ 0,02)
+              Sugerir resposta<SoCusto> (≈ R$ 0,02)</SoCusto>
             </button>
             <button type="button" className="btn" disabled={pendente || !texto.trim()} onClick={() => iniciar(async () => void avisar(await publicarResposta(c.id, texto)))}>
               Publicar

@@ -6,6 +6,8 @@
 // Só tipos: este módulo roda também no processador, onde lib/ não enxerga o firebase-admin.
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { proximaVaga } from './agenda.ts';
+import { limitesDe } from './bancoMarca.ts';
+import { refacaoBloqueada } from './limites.ts';
 import { aprovadoMovel, decidir, destinoAprovado, type AcaoAprovacao, type ModoAprovacao } from './fluxo.ts';
 import { destinosDe, type Agenda, type Destino, type Fila, type Item, type Status } from './tipos.ts';
 
@@ -27,7 +29,7 @@ export async function decidirItem(
   acao: AcaoAprovacao,
   comentario: string,
   origem: string,
-  canal: 'painel' | 'whatsapp' | 'auto',
+  canal: 'painel' | 'whatsapp' | 'auto' | 'link',
   modo: ModoAprovacao = 'proximo',
   quando: string | null = null,
 ): Promise<Decisao> {
@@ -45,10 +47,13 @@ export async function decidirItem(
       destino = destinoAprovado(modo, quando, vaga, agora);
       if ('erro' in destino) return { aceita: false, erro: destino.erro };
     }
+    const refacoes = Number(doc.get('refacoes') ?? 0);
+    const semRefacao = novo === 'REFAZER' ? refacaoBloqueada(limitesDe(db), refacoes) : null;
+    if (semRefacao) return { aceita: false, erro: semRefacao };
     t.create(db.collection('aprovacoes').doc(), { item: codigo, canal, acao, comentario, origem, aceita: novo !== null, em });
     if (!novo) return { aceita: false };
     if (novo === 'REFAZER') {
-      t.update(ref, { status: novo, atualizadoEm: em, comentarioRefazer: comentario });
+      t.update(ref, { status: novo, atualizadoEm: em, comentarioRefazer: comentario, ...(limitesDe(db) ? { refacoes: refacoes + 1 } : {}) });
       return { aceita: true, status: novo, agendadoPara: null };
     }
     const d = destino as Exclude<typeof destino, { erro: string } | null>;
@@ -104,7 +109,7 @@ export async function voltarParaFila(db: Firestore, codigo: number): Promise<{ o
 
 /** Tudo o que o pipeline grava no R2 para o item: os intermediários (clipe, narração, fotos) não estão em `arquivos`. */
 // shortcut: nomes fixos até 10 lâminas (hoje são 4); chave nova no processador entra aqui também.
-function midiaDoItem(id: string, arquivos: Item['arquivos'] = []): string[] {
+export function midiaDoItem(id: string, arquivos: Item['arquivos'] = []): string[] {
   const n = Array.from({ length: 10 }, (_, i) => i + 1);
   return [
     ...new Set([

@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import { dataSp } from '@/lib/agenda';
+import { pode } from '@/lib/clientes';
+import { exigirContexto } from '@/lib/contexto';
 import { lerAutonomiaCache, lerFeriasCache, lerMesCache, lerOrcamentoCache, listarAgendas, listarItensDasFerias } from '@/lib/dados';
 import { Cabecalho } from '../ui';
 import { ListaAgendas, NovaAgenda } from './Agendas';
@@ -33,18 +35,21 @@ export default async function Agendas({ searchParams }: { searchParams: Promise<
       </main>
     );
   }
+  const custos = pode((await exigirContexto()).cliente, 'custos');
   const [agendas, { mes }, orc] = await Promise.all([listarAgendas(), lerMesCache(), lerOrcamentoCache()]);
   return (
     <main>
       <Cabecalho titulo="Agendas e férias" sub="Quando publicar · horário de São Paulo">
         {abas}
-        <Link href="/custos" className="btn2">
-          Teto e custos
-        </Link>
+        {custos && (
+          <Link href="/custos" className="btn2">
+            Teto e custos
+          </Link>
+        )}
       </Cabecalho>
       <div className="row">
         <div style={{ flex: '999 1 560px', display: 'flex', flexDirection: 'column', gap: 22 }}>
-          <NovaAgenda gasto={mes.real} teto={orc.teto} />
+          <NovaAgenda gasto={custos ? mes.real : 0} teto={custos ? orc.teto : 0} />
           <ListaAgendas agendas={agendas} />
         </div>
       </div>

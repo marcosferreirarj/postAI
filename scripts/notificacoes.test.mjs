@@ -122,13 +122,11 @@ test('notificar: a mesma chave não duplica', async () => {
   assert.equal(db.ler('notificacoes/auto_1').email.estado, 'nao');
 });
 
-test('tarefa email: sem RESEND_API_KEY nada quebra e avisa uma vez por dia', async () => {
+test('tarefa email: sem RESEND_API_KEY nada quebra e nada vai ao sino (a situação fica em Admin › Integrações)', async () => {
   const db = banco();
   const chamadas = resendFalso();
   assert.equal(await email(), 'sem RESEND_API_KEY');
-  assert.equal(await email(), 'sem RESEND_API_KEY');
-  const avisos = db.lista('notificacoes').filter((x) => x.id.startsWith('sistema_resend_'));
-  assert.equal(avisos.length, 1);
+  assert.equal(db.lista('notificacoes').length, 0);
   assert.equal(chamadas.length, 0);
 });
 

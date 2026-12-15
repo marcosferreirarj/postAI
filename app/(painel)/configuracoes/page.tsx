@@ -2,16 +2,20 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { lerConfigNotificacoes, lerPerfilCache, listarItens, listarPrintsCache } from '@/lib/dados';
 import { lerChaves } from '@/lib/chavesPainel';
+import { pode, type Recurso } from '@/lib/clientes';
+import { chaveFixa } from '@/lib/bancoMarca';
+import { exigirContexto } from '@/lib/contexto';
 import { finalDe } from '@/lib/chaves';
 import { estadoInstancia } from '@/lib/evolutionPainel';
 import { linkPrevia } from '@/lib/midiaPainel';
 import { LOGO_CHAVE, MAX_ASSINATURA, MAX_ESTILO_VIDEO } from '@/lib/perfil';
 import { ESTIMATIVA_REFERENCIAS, reais } from '@/lib/orcamento';
 import { BotaoAcao } from '../Botoes';
-import { conectarTiktok, conectarYoutube, desconectarInstagram, desconectarWhatsapp, salvarChaves, salvarMolde, salvarNumeroWhatsapp, salvarTokenMeta, salvarTom, gerarReferencias, decidirReferencias } from '../acoes';
+import { conectarInstagram, conectarTiktok, conectarYoutube, desconectarInstagram, desconectarWhatsapp, salvarChaves, salvarMolde, salvarNumeroWhatsapp, salvarTokenMeta, salvarTom, gerarReferencias, decidirReferencias } from '../acoes';
 import { Cabecalho, Icone } from '../ui';
 import { FormMarca, SeletorVoz } from './Clientes';
 import { ConectarWhatsapp } from './ConectarWhatsapp';
+import { LinkWhatsapp } from './LinkWhatsapp';
 import { ConfigEmail } from './Notificacoes';
 import { EnviarAnimacao, GaleriaPrints } from './Prints';
 
@@ -28,6 +32,9 @@ const ABAS = [
   ['tiktok', 'TikTok'],
   ['chaves', 'Chaves'],
 ] as const;
+
+/** Abas que nem todo tipo de cliente tem. */
+const RECURSO: Partial<Record<(typeof ABAS)[number][0], Recurso>> = { molde: 'molde', prints: 'prints', youtube: 'youtube', tiktok: 'tiktok', chaves: 'chaves' };
 
 /** Uma integração da aba Chaves: situação (nunca o segredo) e o formulário que testa antes de gravar. */
 function CartaoChave(p: { grupo: string; titulo: string; ajuda?: string; rotuloId?: string; id?: string; final: string | null; origem: string | null; rotuloSegredo: string }) {
@@ -72,6 +79,49 @@ function CartaoChave(p: { grupo: string; titulo: string; ajuda?: string; rotuloI
     </form>
   );
 }
+/** Direta (app único da Meta) quando o admin ligou; senão, o token colado pelo passo a passo. */
+function ConexaoInstagram({ direta }: { direta: boolean }) {
+  const manual = (
+    <>
+      <ol className="mu" style={{ margin: 0, paddingLeft: 20, lineHeight: 1.8, listStyle: 'decimal' }}>
+        <li>
+          Gere o token no painel da Meta seguindo o{' '}
+          <Link href="/ajuda/instagram" className="underline">
+            passo a passo
+          </Link>
+          .
+        </li>
+        <li>Cole o token abaixo e valide.</li>
+        <li>Pronto: o postAI renova o token sozinho antes de vencer.</li>
+      </ol>
+      <form action={salvarTokenMeta} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <label className="f" htmlFor="tok">
+          Token de acesso (Instagram Login)
+        </label>
+        <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <input type="password" id="tok" name="token" placeholder="IGAA…" autoComplete="off" required style={{ flex: '1 1 220px' }} />
+          <button className="btn">Validar e guardar</button>
+        </span>
+      </form>
+    </>
+  );
+  if (!direta) return manual;
+  return (
+    <>
+      <form action={conectarInstagram} style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
+        <button className="btn">Conectar com o Instagram</button>
+        <span className="small mu">Abre a tela do Instagram. A conta precisa ser profissional (empresa ou criador). Deixe todas as permissões marcadas.</span>
+      </form>
+      <details>
+        <summary className="small" style={{ cursor: 'pointer' }}>
+          Prefiro colar um token
+        </summary>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingTop: 12 }}>{manual}</div>
+      </details>
+    </>
+  );
+}
+
 type Aba = (typeof ABAS)[number][0];
 
 const data = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—');
@@ -79,15 +129,21 @@ const estadoWhats = () => Promise.race([estadoInstancia(), new Promise<{ estado:
 
 export default async function Configuracoes({ searchParams }: { searchParams: Promise<{ aba?: string }> }) {
   const { aba: pedida } = await searchParams;
-  const aba: Aba = ABAS.some(([k]) => k === pedida) ? (pedida as Aba) : 'instagram';
-  const [perfil, whats, chaves] = await Promise.all([lerPerfilCache(), estadoWhats(), lerChaves()]);
-  const credYt = chaves.youtube;
-  const credTk = chaves.tiktok;
+  const ctx = await exigirContexto();
+  const { cliente, marca } = ctx;
+  const robo = pode(cliente, 'robo');
+  const abas = ABAS.filter(([k]) => !RECURSO[k] || pode(cliente, RECURSO[k]));
+  const aba: Aba = abas.some(([k]) => k === pedida) ? (pedida as Aba) : 'instagram';
+  // As chaves valem para o sistema todo: quem não as gerencia nem as carrega.
+  const [perfil, whats, chaves] = await Promise.all([lerPerfilCache(), robo ? estadoWhats() : { estado: '' }, pode(cliente, 'chaves') ? lerChaves() : null]);
+  const credYt = chaves?.youtube ?? null;
+  const credTk = chaves?.tiktok ?? null;
   const waOk = whats.estado === 'open';
-  const marcas: Partial<Record<Aba, string>> = { instagram: perfil.tokenCifrado ? '' : 'var(--wa)', whatsapp: waOk ? '' : 'var(--bad)' };
+  const marcas: Partial<Record<Aba, string>> = { instagram: perfil.tokenCifrado ? '' : 'var(--wa)', whatsapp: robo ? (waOk ? '' : 'var(--bad)') : perfil.numeroWhatsapp ? '' : 'var(--wa)' };
 
   let corpo: ReactNode = null;
   if (aba === 'instagram') {
+    const direta = pode(cliente, 'uso') && !perfil.tokenCifrado && !!(await lerChaves()).instagram;
     const diasToken = perfil.tokenExpiraEm ? Math.round((Date.parse(perfil.tokenExpiraEm) - Date.now()) / 86_400_000) : null;
     corpo = (
       <section className="card pad" style={{ maxWidth: 720, display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -107,28 +163,7 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
             <button className="btn2 sm">Desconectar</button>
           </form>
         ) : (
-          <>
-            <ol className="mu" style={{ margin: 0, paddingLeft: 20, lineHeight: 1.8, listStyle: 'decimal' }}>
-              <li>
-                Gere o token no painel da Meta seguindo o{' '}
-                <Link href="/ajuda/instagram" className="underline">
-                  passo a passo
-                </Link>
-                .
-              </li>
-              <li>Cole o token abaixo e valide.</li>
-              <li>Pronto: o postAI renova o token sozinho antes de vencer.</li>
-            </ol>
-            <form action={salvarTokenMeta} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <label className="f" htmlFor="tok">
-                Token de acesso (Instagram Login)
-              </label>
-              <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <input type="password" id="tok" name="token" placeholder="IGAA…" autoComplete="off" required style={{ flex: '1 1 220px' }} />
-                <button className="btn">Validar e guardar</button>
-              </span>
-            </form>
-          </>
+          <ConexaoInstagram direta={direta} />
         )}
         <span className="xs mu" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Icone n="lock" s={14} />
@@ -139,62 +174,74 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
   }
   if (aba === 'whatsapp') {
     corpo = (
-      <section className="card pad" style={{ maxWidth: 720, display: 'flex', flexWrap: 'wrap', gap: 22 }}>
-        <div style={{ flex: '1 1 260px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <h2>WhatsApp de aprovação</h2>
-            <span className={`chip ${waOk ? 'c-ok' : 'c-bad'}`} style={{ marginLeft: 'auto' }}>
-              {waOk ? 'Conectado' : whats.estado === 'connecting' ? 'Aguardando o QR' : 'Desconectado'}
-            </span>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <section className="card pad" style={{ maxWidth: 720, display: 'flex', flexWrap: 'wrap', gap: 22 }}>
+          <div style={{ flex: '1 1 260px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <h2>WhatsApp de aprovação</h2>
+              {robo ? (
+                <span className={`chip ${waOk ? 'c-ok' : 'c-bad'}`} style={{ marginLeft: 'auto' }}>
+                  {waOk ? 'Conectado' : whats.estado === 'connecting' ? 'Aguardando o QR' : 'Desconectado'}
+                </span>
+              ) : (
+                <span className={`chip ${perfil.numeroWhatsapp ? 'c-ok' : 'c-warn'}`} style={{ marginLeft: 'auto' }}>
+                  {perfil.numeroWhatsapp ? 'Cadastrado' : 'Sem número'}
+                </span>
+              )}
+            </div>
+            <form action={salvarNumeroWhatsapp} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <label className="f" htmlFor="wan">
+                Seu número com DDI e DDD (só ele pode aprovar)
+              </label>
+              <span style={{ display: 'flex', gap: 8 }}>
+                <input type="tel" id="wan" name="numeroWhatsapp" defaultValue={perfil.numeroWhatsapp} placeholder="55 21 99999-8888" inputMode="numeric" />
+                <button className="btn2">Salvar</button>
+              </span>
+            </form>
+            <div className="small" style={{ padding: 12, borderRadius: 10, background: 'var(--sf2)', lineHeight: 1.8 }}>
+              <b>Comandos</b>
+              <br />
+              <code>A 12</code> aprova o item 12 (vai para o próximo horário livre)
+              <br />
+              <code>R 12 motivo</code> pede refação do item 12
+            </div>
           </div>
-          <form action={salvarNumeroWhatsapp} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <label className="f" htmlFor="wan">
-              Seu número com DDI e DDD (só ele pode aprovar)
-            </label>
-            <span style={{ display: 'flex', gap: 8 }}>
-              <input type="tel" id="wan" name="numeroWhatsapp" defaultValue={perfil.numeroWhatsapp} placeholder="55 21 99999-8888" inputMode="numeric" />
-              <button className="btn2">Salvar</button>
-            </span>
-          </form>
-          <div className="small" style={{ padding: 12, borderRadius: 10, background: 'var(--sf2)', lineHeight: 1.8 }}>
-            <b>Comandos</b>
-            <br />
-            <code>A 12</code> aprova o item 12 (vai para o próximo horário livre)
-            <br />
-            <code>R 12 motivo</code> pede refação do item 12
-          </div>
-        </div>
-        <div style={{ flex: '0 0 180px', display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
-          {waOk ? (
-            <>
-              <div className="qr">
-                <div style={{ color: 'var(--ok)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-                  <Icone n="check" s={40} />
-                  <b>Conectado</b>
-                </div>
-              </div>
-              <form action={desconectarWhatsapp} style={{ width: '100%' }}>
-                <button className="btn2" style={{ width: '100%' }}>
-                  Desconectar
-                </button>
-              </form>
-            </>
-          ) : (
-            <ConectarWhatsapp temNumero={!!perfil.numeroWhatsapp} />
+          {robo && (
+            <div style={{ flex: '0 0 180px', display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
+              {waOk ? (
+                <>
+                  <div className="qr">
+                    <div style={{ color: 'var(--ok)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+                      <Icone n="check" s={40} />
+                      <b>Conectado</b>
+                    </div>
+                  </div>
+                  <form action={desconectarWhatsapp} style={{ width: '100%' }}>
+                    <button className="btn2" style={{ width: '100%' }}>
+                      Desconectar
+                    </button>
+                  </form>
+                </>
+              ) : (
+                <ConectarWhatsapp temNumero={!!perfil.numeroWhatsapp} />
+              )}
+            </div>
           )}
-        </div>
-      </section>
+        </section>
+        {pode(cliente, 'link_whatsapp') && <LinkWhatsapp c={ctx} numero={perfil.numeroWhatsapp} />}
+      </div>
     );
   }
   if (aba === 'marca') {
-    const [logoUrl, itens] = await Promise.all([perfil.logoMime ? linkPrevia(LOGO_CHAVE) : null, listarItens(100)]);
+    const [logoUrl, itens] = await Promise.all([perfil.logoMime ? linkPrevia(chaveFixa(marca.id, LOGO_CHAVE)) : null, listarItens(100)]);
     const comFoto = itens.find((i) => i.arquivos.some((a) => a.tipo === 'imagem'));
     const foto = comFoto ? await linkPrevia(comFoto.arquivos.find((a) => a.tipo === 'imagem')!.chave) : null;
-    const animUrl = perfil.animacaoChave ? await linkPrevia(perfil.animacaoChave) : null;
+    const molde = pode(cliente, 'molde');
+    const animUrl = molde && perfil.animacaoChave ? await linkPrevia(perfil.animacaoChave) : null;
     corpo = (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <FormMarca perfil={perfil} logoUrl={logoUrl} foto={foto} />
-        <EnviarAnimacao url={animUrl} />
+        {molde && <EnviarAnimacao url={animUrl} />}
       </div>
     );
   }
@@ -267,7 +314,13 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
       <form action={salvarTom} className="card pad" style={{ maxWidth: 860, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <h2>Tom</h2>
         <p className="small mu" style={{ margin: 0 }}>
-          As regras de aprovação ficam no <Link href="/piloto">Piloto automático</Link>.
+          {pode(cliente, 'piloto') ? (
+            <>
+              As regras de aprovação ficam no <Link href="/piloto">Piloto automático</Link>.
+            </>
+          ) : (
+            'Quanto mais a IA souber do negócio, melhores saem os posts. Nada é publicado sem a sua aprovação.'
+          )}
         </p>
         <label className="f">
           Voz da narração
@@ -323,7 +376,7 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
     );
   }
 
-  if (aba === 'chaves') {
+  if (aba === 'chaves' && chaves) {
     corpo = (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <CartaoChave grupo="youtube" titulo="YouTube (cliente OAuth do Google)" ajuda="/ajuda/youtube" rotuloId="ID do cliente" id={credYt?.id}
@@ -377,7 +430,7 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
     <main>
       <Cabecalho titulo="Configurações" sub="Conexões, marca e tom das publicações" />
       <nav className="tabs" aria-label="Seções das configurações">
-        {ABAS.map(([k, l]) => (
+        {abas.map(([k, l]) => (
           <Link key={k} href={`/configuracoes?aba=${k}`} className={aba === k ? 'on' : ''} aria-current={aba === k ? 'page' : undefined}>
             {l}
             {marcas[k] && (

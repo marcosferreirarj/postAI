@@ -7,7 +7,7 @@ import { MES_VAZIO, ORCAMENTO_PADRAO, PAUSA, alertasPendentes, baixar, competenc
 import type { Item } from '../lib/tipos.ts';
 import { alertar } from './alerta.ts';
 import type { DocumentSnapshot } from 'firebase-admin/firestore';
-import { agoraIso, db } from './firestore.ts';
+import { agoraIso, comDono, db, dbGlobal } from './firestore.ts';
 
 const refItem = (id: string) => db().collection('itens').doc(id);
 const refMes = (instante = new Date()) => db().doc(`custosMes/${competencia(instante)}`);
@@ -47,7 +47,7 @@ export async function reservarItem(id: string, valor?: number): Promise<{ ok: tr
 let catalogo: { lido: number; lista: PrecoModelo[] } | null = null;
 async function lerCatalogo(): Promise<PrecoModelo[]> {
   if (!catalogo || Date.now() - catalogo.lido > 10 * 60_000) {
-    const s = await db().collection('catalogoModelos').get();
+    const s = await dbGlobal().collection('catalogoModelos').get();
     catalogo = { lido: Date.now(), lista: s.docs.map((d) => d.data() as PrecoModelo) };
   }
   return catalogo.lista;
@@ -59,7 +59,7 @@ async function lerCatalogo(): Promise<PrecoModelo[]> {
  */
 export async function registrarCusto(id: string, etapa: string, modelo: string, uso: Uso, o: { economico?: 'flex' | 'lote' } = {}): Promise<number> {
   const preco = precoVigente(await lerCatalogo(), modelo, etapa, hojeSp());
-  if (!preco) await alertar(`Sem preço no catálogo para ${modelo}/${etapa}; custo registrado como 0.`, id);
+  if (!preco) await comDono(() => alertar(`Sem preço no catálogo para ${modelo}/${etapa}; custo registrado como 0.`, id));
   const normal = preco ? custoDoUso(preco, uso) : 0;
   const custo = o.economico ? normal * DESCONTO : normal;
   const economia = normal - custo;

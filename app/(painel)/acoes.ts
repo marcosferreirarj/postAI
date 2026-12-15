@@ -1,15 +1,18 @@
 'use server';
 
 /**
- * Server Actions do painel. Toda ação começa por `exigirSessao()`: o Admin SDK ignora as rules.
+ * Server Actions do painel. Toda ação começa por `exigirAcao()`: o Admin SDK ignora as rules.
  * As chamadas dos Client Components devolvem `{ ok, msg | erro }` (vira toast); as de `<form action>` redirecionam com `?erro=`/`?msg=`.
  */
 
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { exigirSessao } from '@/lib/firebase/sessao';
-import { dbAdmin } from '@/lib/firebase/admin';
+import { banco, enderecoDoPainel, exigirAcao, exigirContexto, type Contexto } from '@/lib/contexto';
+import { chaveFixa, envioDaMarca, envioParaMarca } from '@/lib/bancoMarca';
+import { pode } from '@/lib/clientes';
+import { COOKIE_ESTADO_IG, urlAutorizacaoInstagram } from '@/lib/instagramOauth';
+import { gravarInstagram, soltarInstagram, usuarioDoToken } from '@/lib/instagramPainel';
 import {
   agendarItem,
   alternarAtivo,
@@ -46,7 +49,7 @@ import { MODELOS, gerarImagem, gerarJson, usarChaveGemini } from '@/processador/
 import { SCHEMA_ANALISE, SCHEMA_IDEIAS, SCHEMA_LEGENDA, SCHEMA_PAUTA, promptAnalise, promptReferencia, promptIdeias, promptMelhorarLegenda, promptPauta, resumoInsights, type SnapshotInsight } from '@/processador/prompts';
 import { ESTIMATIVA_PAUTA, IDEIAS_POR_PAUTA, editarPauta, juntarPauta, soltarPauta, tituloDoItem, travarPauta } from '@/lib/pauta';
 import { cifrar } from '@/lib/cripto';
-import { ANIMACAO_TIPOS, CHAVE_ANIMACAO, lerUsuarioIg, validarAnimacao, validarConfiguracoes, validarLogo, validarMarca, validarMolde } from '@/lib/perfil';
+import { ANIMACAO_TIPOS, CHAVE_ANIMACAO, validarAnimacao, validarConfiguracoes, validarLogo, validarMarca, validarMolde } from '@/lib/perfil';
 import { MAX_SERIE } from '@/lib/capa';
 import { apagarDoR2, enviarAoR2, enviarLogo, existeNoR2, linkPrevia, linksDeEnvio } from '@/lib/midiaPainel';
 import { CHAVE_REF, ESTIMATIVA_REF, MAX_REF_VIDEO_BYTES, REF_VIDEO_TIPOS, chaveReferencia, mimeParaGemini, validarReferencia } from '@/lib/referencia';
@@ -74,6 +77,14 @@ const marcados = async (ids: unknown) => printsValidos(Array.isArray(ids) ? ids.
 const quandoSp = (iso: string) =>
   new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
+/** Formato que o tipo do cliente pode gerar (o Reel só com vídeo da IA é do canal dark). */
+const formatoLiberado = (c: Contexto, f: Formato) => f !== 'reel_omni' || pode(c.cliente, 'omni');
+const SEM_OMNI = 'O seu plano não inclui este formato.';
+/** Destinos que o cliente tem: YouTube e TikTok só no canal dark, mesmo que o pedido peça. */
+const destinosDoCliente = (c: Contexto, ds: unknown): string[] => (Array.isArray(ds) ? ds.map(String) : ['instagram']).filter((d) => (d !== 'youtube' && d !== 'tiktok') || pode(c.cliente, d));
+/** " · reserva de ≈ R$ x", só para quem vê os custos. */
+const reserva = (c: Contexto, valor: number) => (pode(c.cliente, 'custos') ? ` · reserva de ≈ R$ ${reais(valor)}` : '');
+
 function falhar(caminho: string, mensagem: string): never {
   redirect(`${caminho}${caminho.includes('?') ? '&' : '?'}erro=${encodeURIComponent(mensagem)}`);
 }
@@ -99,24 +110,25 @@ const AVISO_TK = ' O rascunho do TikTok já foi entregue no app: descarte lá se
 /* ---------- Temas e ideias ---------- */
 
 export async function criarTema(t: { tema: string; briefing: string; formato: string; prioridade: number; destinos: string[]; prints?: string[]; serie?: string }): Promise<R<{ id?: string }>> {
-  await exigirSessao();
+  const ctx = await exigirAcao();
   const tema = String(t?.tema ?? '').trim();
   const formato = String(t?.formato) as Formato;
   const prioridade = Number(t?.prioridade);
   if (!tema) return { ok: false, erro: 'Escreva o tema.' };
   if (tema.length > 200) return { ok: false, erro: 'Tema acima de 200 caracteres.' };
   if (!FORMATOS.includes(formato)) return { ok: false, erro: 'Formato inválido.' };
+  if (!formatoLiberado(ctx, formato)) return { ok: false, erro: SEM_OMNI };
   if (!Number.isInteger(prioridade) || prioridade < 1 || prioridade > 5) return { ok: false, erro: 'Prioridade de 1 a 5.' };
-  const d = validarDestinos(Array.isArray(t.destinos) ? t.destinos.map(String) : ['instagram'], formato);
+  const d = validarDestinos(destinosDoCliente(ctx, t.destinos), formato);
   if (!d.ok) return d;
-  const ref = await dbAdmin().collection('temas').add({ tema, briefing: String(t.briefing ?? '').trim().slice(0, 2000), fila: filaDe(formato), formatoPadrao: formato, destinos: d.destinos, prints: await marcados(t.prints), prioridade, ativo: true, pauta: [], ...(filaDe(formato) === 'video' && limparSerie(t.serie) ? { serie: limparSerie(t.serie) } : {}) });
+  const ref = await (await banco()).collection('temas').add({ tema, briefing: String(t.briefing ?? '').trim().slice(0, 2000), fila: filaDe(formato), formatoPadrao: formato, destinos: d.destinos, prints: await marcados(t.prints), prioridade, ativo: true, pauta: [], ...(filaDe(formato) === 'video' && limparSerie(t.serie) ? { serie: limparSerie(t.serie) } : {}) });
   revalidarTudo();
   return { ok: true, id: ref.id, msg: 'Tema adicionado.' };
 }
 
 /** Apaga e devolve o tema inteiro (com a pauta) para o "Desfazer". */
 export async function excluirTema(id: string): Promise<R<{ tema: Tema | null }>> {
-  await exigirSessao();
+  await exigirAcao();
   const tema = await lerTema(String(id));
   await excluir('temas', String(id));
   revalidarTudo();
@@ -125,12 +137,12 @@ export async function excluirTema(id: string): Promise<R<{ tema: Tema | null }>>
 
 /** "Desfazer" do apagar: recria com o mesmo id, para o histórico (ligado por `temaId`) continuar valendo. */
 export async function restaurarTema(t: Tema): Promise<R> {
-  await exigirSessao();
+  const ctx = await exigirAcao();
   const formato = String(t?.formatoPadrao) as Formato;
-  if (!t?.id || !/^[\w-]{1,64}$/.test(String(t.id)) || !FORMATOS.includes(formato)) return { ok: false, erro: 'Tema inválido.' };
-  const d = validarDestinos(Array.isArray(t.destinos) ? t.destinos.map(String) : ['instagram'], formato);
+  if (!t?.id || !/^[\w-]{1,64}$/.test(String(t.id)) || !FORMATOS.includes(formato) || !formatoLiberado(ctx, formato)) return { ok: false, erro: 'Tema inválido.' };
+  const d = validarDestinos(destinosDoCliente(ctx, t.destinos), formato);
   if (!d.ok) return d;
-  await dbAdmin().collection('temas').doc(String(t.id)).set({
+  await (await banco()).collection('temas').doc(String(t.id)).set({
     tema: String(t.tema ?? '').slice(0, 200),
     briefing: String(t.briefing ?? '').slice(0, 2000),
     fila: filaDe(formato),
@@ -152,20 +164,20 @@ const limparSerie = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim().
 
 /** Nome da série no selo dos Reels do tema; vazio tira o selo. A numeração continua de onde parou. */
 export async function definirSerie(p: { id: string; serie: string }): Promise<R> {
-  await exigirSessao();
+  await exigirAcao();
   const tema = await lerTema(String(p?.id));
   if (!tema) return { ok: false, erro: 'Esse tema não existe mais.' };
   if (tema.fila !== 'video') return { ok: false, erro: 'Selo de série só em tema de vídeo.' };
   const serie = limparSerie(p.serie);
-  await dbAdmin().collection('temas').doc(tema.id).update({ serie });
+  await (await banco()).collection('temas').doc(tema.id).update({ serie });
   revalidarTudo();
   return { ok: true, msg: serie ? `Série "${serie}": o próximo Reel sai com o #${(tema.serieEp ?? 0) + 1}.` : 'Selo tirado.' };
 }
 
 /** "Gerar pauta" (Gemini, ≈ R$ 0,10): 10 ideias no fim da pauta, sem repetir o que o tema já fez nem o que já está nela. */
 export async function gerarPauta(id: string): Promise<R> {
-  await exigirSessao();
-  const erro = await travarPauta(dbAdmin(), String(id), new Date());
+  await exigirAcao();
+  const erro = await travarPauta((await banco()), String(id), new Date());
   if (erro) {
     revalidarTudo(); // a tela que pediu de novo passa a mostrar a geração em andamento
     return { ok: false, erro };
@@ -174,7 +186,7 @@ export async function gerarPauta(id: string): Promise<R> {
     return await gerarPautaTravada(String(id));
   } finally {
     // Tema apagado no meio ou Firestore fora: não esconde o resultado; a trava vence sozinha.
-    await soltarPauta(dbAdmin(), String(id)).catch(() => {});
+    await soltarPauta((await banco()), String(id)).catch(() => {});
   }
 }
 
@@ -200,7 +212,7 @@ async function gerarPautaTravada(id: string): Promise<R> {
 
 /** ↑ ↓ × numa ideia da pauta (achada pelo título: um clique atrasado não mexe na ideia errada). */
 export async function editarIdeiaPauta(id: string, titulo: string, acao: string): Promise<R> {
-  await exigirSessao();
+  await exigirAcao();
   if (acao !== 'subir' && acao !== 'descer' && acao !== 'descartar') return { ok: false, erro: 'Pedido inválido.' };
   const m = await mudarPauta(String(id), (p) => editarPauta(p, String(titulo), acao) ?? { erro: 'Essa ideia já saiu da pauta.' });
   if ('erro' in m) return { ok: false, erro: m.erro };
@@ -210,7 +222,7 @@ export async function editarIdeiaPauta(id: string, titulo: string, acao: string)
 
 /** Ideia solta → fim da pauta de um tema da mesma fila; sai da coleção `ideias`. */
 export async function ideiaParaPauta(ideiaId: string, temaId: string): Promise<R> {
-  await exigirSessao();
+  await exigirAcao();
   const [i, tema] = await Promise.all([lerIdeia(ideiaId), lerTema(String(temaId))]);
   if (!i) return { ok: false, erro: 'Essa ideia já saiu da lista.' };
   if (!tema) return { ok: false, erro: 'Esse tema não existe mais.' };
@@ -230,31 +242,31 @@ const TETO_PAINEL_MS = 150_000;
 
 /** Vídeo da referência, passo 1: link para o navegador mandar direto ao Worker (`envios/ref-*`). */
 export async function prepararReferencia(a: { mime: string; tamanho: number }): Promise<R<{ chave: string; url: string }>> {
-  await exigirSessao();
+  const ctx = await exigirAcao();
   const mime = String(a?.mime ?? '');
   if (!REF_VIDEO_TIPOS[mime]) return { ok: false, erro: 'Só vídeo sobe por aqui (MP4, MOV ou WebM).' };
   const erro = validarReferencia(mime, Number(a?.tamanho));
   if (erro) return { ok: false, erro };
-  const chave = chaveReferencia(mime, crypto.randomUUID());
+  const chave = envioParaMarca(ctx.marca.id, chaveReferencia(mime, crypto.randomUUID()));
   const [url] = await linksDeEnvio([chave]);
   return { ok: true, chave, url: url! };
 }
 
 /** Chave de vídeo válida no FormData (a que o `finally` apaga), ou null. */
-const chaveDoAnexo = (f: FormData | undefined) => {
+const chaveDoAnexo = (ctx: Contexto, f: FormData | undefined) => {
   const c = f ? texto(f, 'chave') : '';
-  return CHAVE_REF.test(c) ? c : null;
+  return CHAVE_REF.test(envioDaMarca(ctx.marca.id, c) ?? '') ? c : null;
 };
 
 /** `arquivo` (JPEG do navegador) ou `chave` (vídeo já no R2). Não apaga nada: quem chama apaga a chave no `finally`. */
-async function lerAnexo(f: FormData): Promise<R<{ anexo: Anexo }>> {
+async function lerAnexo(ctx: Contexto, f: FormData): Promise<R<{ anexo: Anexo }>> {
   const arq = f.get('arquivo');
   if (arq instanceof File) {
     const erro = validarReferencia(arq.type, arq.size);
     if (erro) return { ok: false, erro };
     return { ok: true, anexo: { bytes: Buffer.from(await arq.arrayBuffer()), mime: 'image/jpeg', video: false } };
   }
-  const chave = chaveDoAnexo(f);
+  const chave = chaveDoAnexo(ctx, f);
   if (!chave) return { ok: false, erro: 'Referência inválida. Escolha o arquivo de novo.' };
   const url = await linkPrevia(chave);
   const r = url ? await fetch(url, { signal: AbortSignal.timeout(20_000) }).catch(() => null) : null;
@@ -266,10 +278,10 @@ async function lerAnexo(f: FormData): Promise<R<{ anexo: Anexo }>> {
 
 /** "Analisar referência" no Novo tema (Gemini, ≈ R$ 0,05 imagem / 0,15 vídeo): devolve tema, briefing e formato para o formulário. */
 export async function analisarReferencia(f: FormData): Promise<R<{ tema: string; briefing: string; formato: Formato }>> {
-  await exigirSessao();
-  const chave = chaveDoAnexo(f);
+  const ctx = await exigirAcao();
+  const chave = chaveDoAnexo(ctx, f);
   try {
-    const a = await lerAnexo(f);
+    const a = await lerAnexo(ctx, f);
     if (!a.ok) return a;
     const { anexo } = a;
     const perfil = await lerPerfil();
@@ -288,19 +300,19 @@ export async function analisarReferencia(f: FormData): Promise<R<{ tema: string;
 
 /** "Gerar 5 ideias" (Gemini, ≈ R$ 0,06, + a análise da referência se houver): pedido do dono + o que ele marcou para considerar. */
 export async function gerarIdeias(p: { pedido: string; metricas: boolean; datas: boolean; negocio: boolean }, ref?: FormData): Promise<R> {
-  await exigirSessao();
-  const chave = chaveDoAnexo(ref);
+  const ctx = await exigirAcao();
+  const chave = chaveDoAnexo(ctx, ref);
   try {
-    return await gerarIdeiasCom(p, ref);
+    return await gerarIdeiasCom(ctx, p, ref);
   } finally {
     if (chave) await apagarDoR2(chave);
   }
 }
 
-async function gerarIdeiasCom(p: { pedido: string; metricas: boolean; datas: boolean; negocio: boolean }, ref?: FormData): Promise<R> {
+async function gerarIdeiasCom(ctx: Contexto, p: { pedido: string; metricas: boolean; datas: boolean; negocio: boolean }, ref?: FormData): Promise<R> {
   let anexo: Anexo | null = null;
   if (ref) {
-    const a = await lerAnexo(ref);
+    const a = await lerAnexo(ctx, ref);
     if (!a.ok) return a;
     anexo = a.anexo;
   }
@@ -309,7 +321,7 @@ async function gerarIdeiasCom(p: { pedido: string; metricas: boolean; datas: boo
   let insights: string[] = [];
   if (p.metricas) {
     const desde = new Date(Date.now() - 35 * 86_400_000).toISOString();
-    insights = resumoInsights((await dbAdmin().collection('insights').where('coletadoEm', '>=', desde).get()).docs.map((d) => d.data() as SnapshotInsight));
+    insights = resumoInsights((await (await banco()).collection('insights').where('coletadoEm', '>=', desde).get()).docs.map((d) => d.data() as SnapshotInsight));
   }
   const hoje = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
   const tipoRef = anexo ? (anexo.video ? 'video' : 'imagem') : undefined;
@@ -321,7 +333,7 @@ async function gerarIdeiasCom(p: { pedido: string; metricas: boolean; datas: boo
   const ideias = (r.dados.ideias ?? [])
     .filter((i) => i?.titulo && FORMATOS.includes(i.formato))
     .slice(0, 5)
-    .map((i, k) => ({ titulo: String(i.titulo).slice(0, 120), formato: i.formato, etiqueta: String(i.etiqueta ?? '').slice(0, 40), descricao: String(i.descricao ?? '').slice(0, 400), criadaEm: `${em}#${k}` }));
+    .map((i, k) => ({ titulo: String(i.titulo).slice(0, 120), formato: formatoLiberado(ctx, i.formato) ? i.formato : ('reel_hibrido' as const), etiqueta: String(i.etiqueta ?? '').slice(0, 40), descricao: String(i.descricao ?? '').slice(0, 400), criadaEm: `${em}#${k}` }));
   if (!ideias.length) return { ok: false, erro: 'A IA não devolveu ideias. Tente de novo.' };
   await gravarIdeias(ideias);
   revalidarTudo();
@@ -329,14 +341,15 @@ async function gerarIdeiasCom(p: { pedido: string; metricas: boolean; datas: boo
 }
 
 async function lerIdeia(id: string): Promise<Ideia | null> {
-  const d = await dbAdmin().collection('ideias').doc(String(id)).get();
+  const d = await (await banco()).collection('ideias').doc(String(id)).get();
   return d.exists ? ({ ...(d.data() as Ideia), id: d.id }) : null;
 }
 
 export async function ideiaParaTema(id: string): Promise<R> {
-  await exigirSessao();
+  const ctx = await exigirAcao();
   const i = await lerIdeia(id);
   if (!i) return { ok: false, erro: 'Essa ideia já saiu da lista.' };
+  if (!formatoLiberado(ctx, i.formato)) return { ok: false, erro: SEM_OMNI };
   await criar('temas', { tema: i.titulo, briefing: i.descricao, fila: filaDe(i.formato), formatoPadrao: i.formato, destinos: ['instagram'], prioridade: 3, ativo: true });
   await excluir('ideias', i.id);
   revalidarTudo();
@@ -344,19 +357,20 @@ export async function ideiaParaTema(id: string): Promise<R> {
 }
 
 export async function gerarDaIdeia(id: string): Promise<R<{ codigo: number }>> {
-  await exigirSessao();
+  const ctx = await exigirAcao();
   const i = await lerIdeia(id);
   if (!i) return { ok: false, erro: 'Essa ideia já saiu da lista.' };
+  if (!formatoLiberado(ctx, i.formato)) return { ok: false, erro: SEM_OMNI };
   const r = await gerarItem({ formato: i.formato, temaId: '', assunto: i.titulo, briefing: i.descricao });
   if ('erro' in r) return { ok: false, erro: r.erro };
   const c = r.codigo;
   await excluir('ideias', i.id);
   revalidarTudo();
-  return { ok: true, codigo: c, msg: `#${c} entrou na geração · reserva de ≈ R$ ${reais(ESTIMATIVA_POR_FORMATO[i.formato])}.` };
+  return { ok: true, codigo: c, msg: `#${c} entrou na geração${reserva(ctx, ESTIMATIVA_POR_FORMATO[i.formato])}.` };
 }
 
 export async function descartarIdeia(id: string): Promise<R<{ ideia: Ideia | null }>> {
-  await exigirSessao();
+  await exigirAcao();
   const i = await lerIdeia(id);
   if (i) await excluir('ideias', i.id);
   revalidarTudo();
@@ -365,10 +379,10 @@ export async function descartarIdeia(id: string): Promise<R<{ ideia: Ideia | nul
 
 /** "Desfazer" do descarte. */
 export async function restaurarIdeia(i: Ideia): Promise<R> {
-  await exigirSessao();
+  await exigirAcao();
   if (!i?.id || !FORMATOS.includes(i.formato)) return { ok: false, erro: 'Ideia inválida.' };
   const { id, ...dados } = i;
-  await dbAdmin().collection('ideias').doc(String(id)).set({ titulo: String(dados.titulo), formato: dados.formato, etiqueta: String(dados.etiqueta), descricao: String(dados.descricao), criadaEm: String(dados.criadaEm) });
+  await (await banco()).collection('ideias').doc(String(id)).set({ titulo: String(dados.titulo), formato: dados.formato, etiqueta: String(dados.etiqueta), descricao: String(dados.descricao), criadaEm: String(dados.criadaEm) });
   revalidarTudo();
   return { ok: true };
 }
@@ -378,7 +392,7 @@ export async function restaurarIdeia(i: Ideia): Promise<R> {
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export async function criarAgenda(a: { fila: string; dias: number[]; horarios: string[] }): Promise<R> {
-  await exigirSessao();
+  await exigirAcao();
   const fila = String(a?.fila) as Fila;
   const dias = [...new Set((Array.isArray(a?.dias) ? a.dias : []).map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
   const horarios = [...new Set((Array.isArray(a?.horarios) ? a.horarios : []).map(String))].sort();
@@ -391,21 +405,21 @@ export async function criarAgenda(a: { fila: string; dias: number[]; horarios: s
 }
 
 export async function alternarAgenda(id: string): Promise<R> {
-  await exigirSessao();
+  await exigirAcao();
   await alternarAtivo('agendas', String(id));
   revalidarTudo();
   return { ok: true };
 }
 
 export async function excluirAgenda(id: string): Promise<R> {
-  await exigirSessao();
+  await exigirAcao();
   await excluir('agendas', String(id));
   revalidarTudo();
   return { ok: true };
 }
 
 export async function salvarTetoEAlertas(c: { teto: number; alertas: number[] }): Promise<R> {
-  await exigirSessao();
+  await exigirAcao('custos');
   const v = validarOrcamento(Number(c?.teto), Array.isArray(c?.alertas) ? c.alertas.map(Number) : []);
   if (!v.ok) return v;
   await salvarOrcamento(v.config);
@@ -414,7 +428,7 @@ export async function salvarTetoEAlertas(c: { teto: number; alertas: number[] })
 }
 
 export async function criarPreco(f: FormData) {
-  await exigirSessao();
+  await exigirAcao('chaves');
   const volta = '/custos';
   const modelo = texto(f, 'modelo');
   const etapa = texto(f, 'etapa');
@@ -431,13 +445,13 @@ export async function criarPreco(f: FormData) {
 }
 
 export async function semearCatalogoPadrao() {
-  await exigirSessao();
+  await exigirAcao('chaves');
   await semearCatalogo();
   revalidarTudo();
 }
 
 export async function excluirPreco(f: FormData) {
-  await exigirSessao();
+  await exigirAcao('chaves');
   await excluir('catalogoModelos', texto(f, 'id'));
   revalidarTudo();
 }
@@ -446,19 +460,20 @@ export async function excluirPreco(f: FormData) {
 
 /** O painel pergunta isto a cada poucos segundos enquanto algo gera, e só recarrega a tela quando muda. */
 export async function estadoGeracao(): Promise<string> {
-  await exigirSessao();
+  await exigirContexto();
   return assinaturaGeracao();
 }
 
 /** "Gerar agora": formato escolhido + tema da lista, sorteado pela prioridade (temaId vazio) ou assunto livre. */
 export async function gerarAgora(p: { formato: string; temaId: string; assunto: string; ideia?: string; destinos: string[]; prints?: string[]; capaIa?: boolean }): Promise<R<{ codigo: number }>> {
-  await exigirSessao();
+  const ctx = await exigirAcao();
   const formato = String(p?.formato) as Formato;
   if (!FORMATOS.includes(formato)) return { ok: false, erro: 'Formato inválido.' };
+  if (!formatoLiberado(ctx, formato)) return { ok: false, erro: SEM_OMNI };
   const assunto = String(p?.assunto ?? '').trim().slice(0, 200);
   let destinos: Destino[] | undefined;
   if (filaDe(formato) === 'video' && Array.isArray(p?.destinos)) {
-    const d = validarDestinos(p.destinos.map(String), formato);
+    const d = validarDestinos(destinosDoCliente(ctx, p.destinos), formato);
     if (!d.ok) return d;
     const falta = await faltaConexao(d.destinos);
     if (falta) return { ok: false, erro: falta };
@@ -470,15 +485,15 @@ export async function gerarAgora(p: { formato: string; temaId: string; assunto: 
   const c = r.codigo;
   revalidarTudo();
   const de = r.tema && !assunto ? ` (${r.tema}${r.ideia ? ` · ${r.ideia}` : ''})` : '';
-  return { ok: true, codigo: c, msg: `#${c}${de} entrou na geração · reserva de ≈ R$ ${reais(ESTIMATIVA_POR_FORMATO[formato] + (capaIa ? ESTIMATIVA_CAPA : 0))}. O processador começa em até 30 s.` };
+  return { ok: true, codigo: c, msg: `#${c}${de} entrou na geração${reserva(ctx, ESTIMATIVA_POR_FORMATO[formato] + (capaIa ? ESTIMATIVA_CAPA : 0))}. O processador começa em até 30 s.` };
 }
 
 /** Remix de um campeão (manual): mesma reserva de um "Gerar agora"; `formato` troca o formato (ex.: carrossel → Reel). */
 export async function remixar(id: string, formato?: string): Promise<R<{ codigo: number }>> {
-  await exigirSessao();
+  const ctx = await exigirAcao();
   if (!/^[0-9]{1,9}$/.test(String(id))) return { ok: false, erro: 'Post inválido.' };
   const f = formato ? (String(formato) as Formato) : undefined;
-  if (f && !FORMATOS.includes(f)) return { ok: false, erro: 'Formato inválido.' };
+  if (f && (!FORMATOS.includes(f) || !formatoLiberado(ctx, f))) return { ok: false, erro: 'Formato inválido.' };
   const c = await criarRemix(String(id), f);
   if (typeof c !== 'number') return { ok: false, erro: c.erro };
   revalidarTudo();
@@ -486,7 +501,7 @@ export async function remixar(id: string, formato?: string): Promise<R<{ codigo:
 }
 
 export async function tentarItemDeNovo(codigo: number): Promise<R> {
-  await exigirSessao();
+  await exigirAcao();
   if (!codigoOk(codigo)) return { ok: false, erro: 'Pedido inválido.' };
   const r = await tentarDeNovo(codigo);
   if (!r.ok) return r;
@@ -497,10 +512,10 @@ export async function tentarItemDeNovo(codigo: number): Promise<R> {
 /* ---------- Aprovação ---------- */
 
 export async function aprovar(p: { codigo: number; modo: string; quando: string | null }): Promise<R> {
-  const claims = await exigirSessao();
+  const { email } = await exigirAcao();
   const modo = String(p?.modo) as ModoAprovacao;
   if (!codigoOk(p?.codigo) || !MODOS_APROVACAO.includes(modo)) return { ok: false, erro: 'Pedido inválido.' };
-  const d = await decidirItem(p.codigo, 'aprovar', '', claims.email ?? '', modo, p.quando ? String(p.quando) : null);
+  const d = await decidirItem(p.codigo, 'aprovar', '', email, modo, p.quando ? String(p.quando) : null);
   revalidarTudo();
   if (!d.aceita) return { ok: false, erro: d.erro ?? `O item ${p.codigo} não está mais esperando aprovação.` };
   const semToken = !(await lerPerfil()).tokenCifrado;
@@ -509,18 +524,18 @@ export async function aprovar(p: { codigo: number; modo: string; quando: string 
 }
 
 export async function refazer(p: { codigo: number; motivo: string }): Promise<R> {
-  const claims = await exigirSessao();
+  const { email } = await exigirAcao();
   const motivo = String(p?.motivo ?? '').trim().slice(0, 500);
   if (!codigoOk(p?.codigo)) return { ok: false, erro: 'Pedido inválido.' };
   if (!motivo) return { ok: false, erro: 'Escolha um motivo ou escreva o que mudar.' };
-  const d = await decidirItem(p.codigo, 'refazer', motivo, claims.email ?? '');
+  const d = await decidirItem(p.codigo, 'refazer', motivo, email);
   revalidarTudo();
-  return d.aceita ? { ok: true, msg: `Refazendo #${p.codigo}: "${motivo}"` } : { ok: false, erro: `O item ${p.codigo} não está mais esperando aprovação.` };
+  return d.aceita ? { ok: true, msg: `Refazendo #${p.codigo}: "${motivo}"` } : { ok: false, erro: d.erro ?? `O item ${p.codigo} não está mais esperando aprovação.` };
 }
 
 /** Reagenda um aprovado; `quando` null = "sem data". */
 export async function reagendarItem(p: { codigo: number; quando: string | null }): Promise<R> {
-  await exigirSessao();
+  await exigirAcao();
   if (!codigoOk(p?.codigo)) return { ok: false, erro: 'Pedido inválido.' };
   const r = await reagendar(p.codigo, p.quando ? String(p.quando) : null);
   revalidarTudo();
@@ -530,7 +545,7 @@ export async function reagendarItem(p: { codigo: number; quando: string | null }
 }
 
 export async function voltarParaFila(codigo: number): Promise<R> {
-  await exigirSessao();
+  await exigirAcao();
   if (!codigoOk(codigo)) return { ok: false, erro: 'Pedido inválido.' };
   const r = await devolverParaFila(codigo);
   revalidarTudo();
@@ -539,7 +554,7 @@ export async function voltarParaFila(codigo: number): Promise<R> {
 }
 
 export async function salvarLegenda(codigo: number, legenda: string): Promise<R> {
-  await exigirSessao();
+  await exigirAcao();
   const t = String(legenda ?? '');
   if (!codigoOk(codigo)) return { ok: false, erro: 'Pedido inválido.' };
   if (t.length > MAX_LEGENDA_IG) return { ok: false, erro: `A legenda passa de ${MAX_LEGENDA_IG.toLocaleString('pt-BR')} caracteres.` };
@@ -553,26 +568,27 @@ export async function salvarLegenda(codigo: number, legenda: string): Promise<R>
 // shortcut: envio abandonado (formulário fechado no meio) deixa arquivo órfão em envios/ no R2; limpar se o bucket crescer.
 /** Agendador, passo 1: valida o que o navegador vai mandar e devolve um link de envio por arquivo. */
 export async function prepararEnvio(formato: string, arquivos: { mime: string; tamanho: number }[]): Promise<R<{ envios: { chave: string; url: string }[] }>> {
-  await exigirSessao();
+  const ctx = await exigirAcao();
   if (!Array.isArray(arquivos)) return { ok: false, erro: 'Arquivos inválidos.' };
   const lista = arquivos.map((a) => ({ mime: String(a?.mime ?? ''), tamanho: Number(a?.tamanho) }));
   const erro = validarEnvio(String(formato), lista);
   if (erro) return { ok: false, erro };
-  const chaves = lista.map((a) => novaChave(a.mime, crypto.randomUUID()));
+  const chaves = lista.map((a) => envioParaMarca(ctx.marca.id, novaChave(a.mime, crypto.randomUUID())));
   const urls = await linksDeEnvio(chaves);
   return { ok: true, envios: chaves.map((chave, i) => ({ chave, url: urls[i]! })) };
 }
 
 /** Agendador, passo 2: com os arquivos já no R2, cria o item AGENDADO. */
 export async function agendarPost(p: { formato: string; chaves: string[]; legenda: string; agendadoPara: string; feitoComIa: boolean; destinos: string[]; tituloYoutube: string; capaIa?: boolean; tituloCapa?: string }): Promise<R<{ codigo: number }>> {
-  await exigirSessao();
+  const ctx = await exigirAcao();
   const a = montarAgendamento(
     {
       formato: String(p?.formato),
-      chaves: Array.isArray(p?.chaves) ? p.chaves.map(String) : [],
+      // Chave de outra marca vira '' e `montarAgendamento` recusa.
+      chaves: Array.isArray(p?.chaves) ? p.chaves.map((x) => envioDaMarca(ctx.marca.id, String(x)) ?? '') : [],
       legenda: String(p?.legenda ?? ''),
       agendadoPara: String(p?.agendadoPara ?? ''),
-      destinos: Array.isArray(p?.destinos) ? p.destinos.map(String) : [],
+      destinos: Array.isArray(p?.destinos) ? destinosDoCliente(ctx, p.destinos) : [],
       tituloYoutube: String(p?.tituloYoutube ?? ''),
       capaIa: p?.capaIa === true,
       tituloCapa: String(p?.tituloCapa ?? ''),
@@ -580,12 +596,13 @@ export async function agendarPost(p: { formato: string; chaves: string[]; legend
     new Date(),
   );
   if (!a.ok) return a;
+  a.arquivos = a.arquivos.map((x) => ({ ...x, chave: envioParaMarca(ctx.marca.id, x.chave) }));
   const falta = await faltaConexao(a.destinos);
   if (falta) return { ok: false, erro: falta };
   if (a.capaIa) {
     const [{ mes }, orc, auto] = await Promise.all([lerMesDeCusto(), lerOrcamento(), lerAutonomiaCache()]);
     const r0 = reservar(mes, ESTIMATIVA_CAPA, orc.teto, auto.respostas.sublimiteMes);
-    if (!r0.ok) return { ok: false, erro: `Sem orçamento no mês para a capa: ${r0.motivo}` };
+    if (!r0.ok) return { ok: false, erro: pode(ctx.cliente, 'custos') ? `Sem orçamento no mês para a capa: ${r0.motivo}` : 'O limite de uso da IA deste mês não comporta a capa. Agende sem a capa da IA.' };
   }
   const chegaram = await Promise.all(a.arquivos.map((x) => existeNoR2(x.chave)));
   if (chegaram.includes(false)) return { ok: false, erro: 'Algum arquivo não terminou de subir. Envie de novo.' };
@@ -597,14 +614,14 @@ export async function agendarPost(p: { formato: string; chaves: string[]; legend
 /** "Melhorar com IA": reescreve a legenda no tom da marca (1 chamada ao Gemini, ~R$ 0,01). */
 /** `codigo`: o post da legenda (Aprovações); sem ele, é um post avulso do agendador. */
 export async function melhorarLegenda(texto: string, formato: string, codigo?: number): Promise<R<{ legenda: string }>> {
-  await exigirSessao();
+  await exigirAcao();
   const base = String(texto ?? '').trim();
   if (!base) return { ok: false, erro: 'Escreva uma legenda ou uma ideia primeiro.' };
   if (base.length > 4000) return { ok: false, erro: 'Texto acima de 4.000 caracteres.' };
   const f = String(formato) === 'reel_omni' ? 'reel_hibrido' : String(formato);
   if (!ehFormatoAgendador(f)) return { ok: false, erro: 'Formato inválido.' };
   if (codigo !== undefined && !codigoOk(codigo)) return { ok: false, erro: 'Pedido inválido.' };
-  const item = codigo === undefined ? undefined : ((await dbAdmin().doc(`itens/${codigo}`).get()).data() as Item | undefined);
+  const item = codigo === undefined ? undefined : ((await (await banco()).doc(`itens/${codigo}`).get()).data() as Item | undefined);
   const r = await comGastoPainel(0.06, 'legenda', MODELOS.texto, async () => gerarJson<{ legenda: string }>(promptMelhorarLegenda(base, f, await lerPerfil(), item), SCHEMA_LEGENDA));
   if (!r.ok) return { ok: false, erro: r.erro };
   revalidarTudo();
@@ -614,7 +631,7 @@ export async function melhorarLegenda(texto: string, formato: string, codigo?: n
 
 /** "Reprovar e excluir": tira o item da lista e apaga a mídia dele do R2. Não tem volta; o custo já pago fica no mês. */
 export async function excluirItem(codigo: number): Promise<R> {
-  await exigirSessao();
+  await exigirAcao();
   if (!codigoOk(codigo)) return { ok: false, erro: 'Pedido inválido.' };
   const r = await apagarItem(codigo);
   if (!r.ok) return r;
@@ -632,7 +649,7 @@ export async function excluirItem(codigo: number): Promise<R> {
 
 /** "Conectar YouTube": estado anti-CSRF num cookie e ida para o consentimento do Google. */
 export async function conectarYoutube() {
-  await exigirSessao();
+  await exigirAcao('youtube');
   const cred = await credenciaisYoutube();
   if (!cred) falhar('/configuracoes?aba=youtube', 'Faltam YOUTUBE_CLIENT_ID e YOUTUBE_CLIENT_SECRET no servidor (veja o passo a passo).');
   const estado = crypto.randomUUID();
@@ -642,7 +659,7 @@ export async function conectarYoutube() {
 
 /** "Conectar TikTok": estado anti-CSRF num cookie e ida para o login do TikTok. */
 export async function conectarTiktok() {
-  await exigirSessao();
+  await exigirAcao('tiktok');
   const cred = await credenciaisTiktok();
   if (!cred) falhar('/configuracoes?aba=tiktok', 'Faltam TIKTOK_CLIENT_KEY e TIKTOK_CLIENT_SECRET no servidor (veja o passo a passo).');
   const estado = crypto.randomUUID();
@@ -655,7 +672,7 @@ export async function conectarTiktok() {
  * Os segredos nunca voltam para a tela; o painel e o processador passam a ler daí sem deploy.
  */
 export async function salvarChaves(f: FormData) {
-  await exigirSessao();
+  await exigirAcao('chaves');
   const volta = '/configuracoes?aba=chaves';
   const cripto = process.env.POSTAI_CHAVE_CRIPTO;
   if (!cripto) falhar(volta, 'POSTAI_CHAVE_CRIPTO não configurada no servidor.');
@@ -692,24 +709,24 @@ export async function salvarChaves(f: FormData) {
     falhar(volta, 'Formulário desconhecido.');
   }
 
-  await dbAdmin().doc('config/chaves').set({ ...gravar, atualizadoEm: new Date().toISOString() }, { merge: true });
+  await (await banco()).doc('config/chaves').set({ ...gravar, atualizadoEm: new Date().toISOString() }, { merge: true });
   revalidarTudo();
   redirect(volta + '&msg=' + encodeURIComponent('Chave salva. O painel já usa a nova; o processador, em até 1 minuto.' + aviso));
 }
 
 export async function salvarNumeroWhatsapp(f: FormData) {
-  await exigirSessao();
+  const ctx = await exigirAcao();
   const p = await lerPerfil();
   const r = validarConfiguracoes({ numeroWhatsapp: texto(f, 'numeroWhatsapp'), voz: p.voz, tom: p.tom, cta: p.cta, paleta: p.paleta, clichesProibidos: p.clichesProibidos });
   if (!r.ok) falhar('/configuracoes?aba=whatsapp', r.erro);
   await salvarPerfil({ numeroWhatsapp: r.perfil.numeroWhatsapp });
   revalidarTudo();
-  redirect('/configuracoes?aba=whatsapp&msg=' + encodeURIComponent('Número salvo. Agora gere o QR para conectar.'));
+  redirect('/configuracoes?aba=whatsapp&msg=' + encodeURIComponent(pode(ctx.cliente, 'robo') ? 'Número salvo. Agora gere o QR para conectar.' : 'Número salvo. Os pedidos de aprovação vão para ele.'));
 }
 
 /** Aba "Aprovação e tom": voz, sobre o negócio, tom, CTA, estilo visual e clichês. */
 export async function salvarTom(f: FormData) {
-  await exigirSessao();
+  await exigirAcao();
   const p = await lerPerfil();
   const volta = '/configuracoes?aba=tom';
   const r = validarConfiguracoes({ numeroWhatsapp: p.numeroWhatsapp, voz: texto(f, 'voz'), tom: texto(f, 'tom'), cta: texto(f, 'cta'), paleta: texto(f, 'paleta'), clichesProibidos: texto(f, 'clichesProibidos') });
@@ -725,7 +742,7 @@ export async function salvarTom(f: FormData) {
 
 /** Aba "Marca": cores, onde a logo entra e, se veio arquivo, a logo nova no R2. */
 export async function salvarMarca(f: FormData) {
-  await exigirSessao();
+  const ctx = await exigirAcao();
   const volta = '/configuracoes?aba=marca';
   const p = await lerPerfil();
   const r = validarMarca({
@@ -742,7 +759,7 @@ export async function salvarMarca(f: FormData) {
     const erro = validarLogo(logo.type, logo.size);
     if (erro) falhar(volta, erro);
     try {
-      await enviarLogo(await logo.arrayBuffer(), logo.type);
+      await enviarLogo(ctx.marca.id, await logo.arrayBuffer(), logo.type);
     } catch (e) {
       falhar(volta, String(e instanceof Error ? e.message : e));
     }
@@ -757,7 +774,7 @@ export async function salvarMarca(f: FormData) {
 
 /** Tira a logo do perfil. O arquivo fica no R2 (a próxima logo o sobrescreve): o processador guarda o perfil por 60 s e falharia ao baixá-lo. */
 export async function removerLogo(): Promise<R> {
-  await exigirSessao();
+  await exigirAcao();
   await salvarPerfil({ logoMime: '' });
   revalidarTudo();
   return { ok: true, msg: 'Logo removida.' };
@@ -765,7 +782,7 @@ export async function removerLogo(): Promise<R> {
 
 /** Aba "Molde do vídeo": personagem/cenário fixos e a frase que fecha toda narração. */
 export async function salvarMolde(f: FormData) {
-  await exigirSessao();
+  await exigirAcao('molde');
   const volta = '/configuracoes?aba=molde';
   const r = validarMolde({ estiloVideo: texto(f, 'estiloVideo'), assinatura: texto(f, 'assinatura') });
   if (!r.ok) falhar(volta, r.erro);
@@ -774,11 +791,11 @@ export async function salvarMolde(f: FormData) {
   redirect(volta + '&msg=' + encodeURIComponent('Molde salvo. Vale a partir do próximo Reel.'));
 }
 
-const chaveRef = (i: number) => `marca/ref-${i}`;
+const chaveRef = (marca: string, i: number) => chaveFixa(marca, `marca/ref-${i}`);
 
 /** Duas imagens 2K (≈ R$ 0,60): o personagem e, com ele anexado, o personagem no cenário. Ficam esperando aprovação. */
 export async function gerarReferencias(): Promise<R> {
-  await exigirSessao();
+  const ctx = await exigirAcao('molde');
   const perfil = await lerPerfil();
   if (!perfil.estiloVideo?.trim()) return { ok: false, erro: 'Descreva o personagem e o cenário e salve antes de gerar.' };
   const imagem = (tipo: 'personagem' | 'cena', anexo: { bytes: Buffer; mime: string }[]) =>
@@ -792,18 +809,18 @@ export async function gerarReferencias(): Promise<R> {
   if (!cena.ok) return cena;
   const novas = [personagem.dados, cena.dados];
   try {
-    await Promise.all(novas.map((d, i) => enviarAoR2(chaveRef(i), Uint8Array.from(d.bytes).buffer, d.mime)));
+    await Promise.all(novas.map((d, i) => enviarAoR2(chaveRef(ctx.marca.id, i), Uint8Array.from(d.bytes).buffer, d.mime)));
   } catch (e) {
     return { ok: false, erro: String(e instanceof Error ? e.message : e) };
   }
-  await salvarPerfil({ referencias: novas.map((d, i) => ({ chave: chaveRef(i), mime: d.mime, tipo: 'imagem' as const })), refsAprovadas: false });
+  await salvarPerfil({ referencias: novas.map((d, i) => ({ chave: chaveRef(ctx.marca.id, i), mime: d.mime, tipo: 'imagem' as const })), refsAprovadas: false });
   revalidarTudo();
   return { ok: true, msg: 'Referências prontas. Confira e aprove para valerem nos próximos Reels.' };
 }
 
 /** Aprovar: as referências vão em todo pedido ao Omni. Remover: apaga e volta ao vídeo sem referência. */
 export async function decidirReferencias(acao: 'aprovar' | 'remover'): Promise<R> {
-  await exigirSessao();
+  await exigirAcao('molde');
   const perfil = await lerPerfil();
   if (acao === 'aprovar') {
     if (!perfil.referencias?.length) return { ok: false, erro: 'Gere as referências antes.' };
@@ -818,40 +835,32 @@ export async function decidirReferencias(acao: 'aprovar' | 'remover'): Promise<R
 
 /** Valida o token na Meta (GET /me) e guarda só o texto cifrado. O token nunca volta para a tela. */
 export async function salvarTokenMeta(f: FormData) {
-  await exigirSessao();
+  const ctx = await exigirAcao();
   const volta = '/configuracoes?aba=instagram';
   const token = texto(f, 'token');
   if (!/^[A-Za-z0-9_\-|.]{20,}$/.test(token)) falhar(volta, 'Token inválido: ele começa com IG e tem bem mais de 20 caracteres.');
-  const chave = process.env.POSTAI_CHAVE_CRIPTO;
-  if (!chave) falhar(volta, 'POSTAI_CHAVE_CRIPTO não configurada no servidor.');
-  let usuario: ReturnType<typeof lerUsuarioIg> = null;
-  let motivo = '';
-  try {
-    const r = await fetch(`https://graph.instagram.com/v27.0/me?fields=user_id,username&access_token=${encodeURIComponent(token)}`, {
-      signal: AbortSignal.timeout(15_000),
-      cache: 'no-store',
-    });
-    const j = (await r.json().catch(() => null)) as { error?: { message?: string } } | null;
-    usuario = r.ok ? lerUsuarioIg(j) : null;
-    motivo = j?.error?.message ?? `HTTP ${r.status}`;
-  } catch {
-    motivo = 'sem resposta da Meta';
-  }
-  if (!usuario) falhar(volta, `A Meta recusou o token: ${motivo}`);
-  const agoraMs = Date.now();
-  await salvarPerfil({
-    ...usuario,
-    tokenCifrado: cifrar(token, chave),
-    tokenExpiraEm: new Date(agoraMs + 60 * 86_400_000).toISOString(),
-    tokenRenovadoEm: new Date(agoraMs).toISOString(),
-  });
+  const u = await usuarioDoToken(token);
+  if (!u.ok) falhar(volta, u.erro);
+  const { usuario } = u;
+  const erro = await gravarInstagram(ctx, usuario, token, 60 * 86_400_000);
+  if (erro) falhar(volta, erro);
   revalidarTudo();
-  redirect(volta + '&msg=' + encodeURIComponent('Instagram conectado. Os aprovados já podem ser publicados.'));
+  redirect(volta + '&msg=' + encodeURIComponent(`Instagram conectado: @${usuario.username}. Os aprovados já podem ser publicados.`));
+}
+
+/** "Conectar com o Instagram": leva à tela da Meta. Só existe com o app único ligado em /admin/integracoes. */
+export async function conectarInstagram() {
+  const ctx = await exigirAcao('uso');
+  const app = (await lerChaves()).instagram;
+  if (!app) falhar('/configuracoes?aba=instagram', 'A conexão direta está desligada. Use o token.');
+  const estado = `${crypto.randomUUID()}.${ctx.marca.id}`;
+  (await cookies()).set(COOKIE_ESTADO_IG, estado, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 600, path: '/configuracoes' });
+  redirect(urlAutorizacaoInstagram(app.id, await enderecoDoPainel('/configuracoes/instagram'), estado));
 }
 
 export async function desconectarInstagram() {
-  await exigirSessao();
-  await salvarPerfil({ tokenCifrado: '', tokenExpiraEm: null, tokenRenovadoEm: null });
+  const ctx = await exigirAcao();
+  await soltarInstagram(ctx);
   revalidarTudo();
   redirect('/configuracoes?aba=instagram&msg=' + encodeURIComponent('Instagram desconectado.'));
 }
@@ -860,12 +869,12 @@ export type ResultadoQr = Awaited<ReturnType<typeof conectarInstancia>> | null;
 
 /** Cria a instância (se não existir) ou pede um QR novo. Para `useActionState`. */
 export async function conectarWhatsapp(_anterior: ResultadoQr, _f: FormData): Promise<ResultadoQr> {
-  await exigirSessao();
+  await exigirAcao('robo');
   return conectarInstancia();
 }
 
 export async function desconectarWhatsapp() {
-  await exigirSessao();
+  await exigirAcao('robo');
   const r = await desconectarInstancia();
   revalidarTudo();
   if (!r.ok) falhar('/configuracoes?aba=whatsapp', r.erro);
@@ -876,7 +885,7 @@ export async function desconectarWhatsapp() {
 
 /** Galeria: o navegador já converteu para JPEG (até 1920 px) e mandou largura/altura (só escolhem a moldura). */
 export async function adicionarPrint(f: FormData): Promise<R> {
-  await exigirSessao();
+  await exigirAcao('prints');
   const arq = f.get('arquivo');
   const rotulo = texto(f, 'rotulo');
   const descricao = texto(f, 'descricao');
@@ -899,8 +908,8 @@ export async function adicionarPrint(f: FormData): Promise<R> {
 
 /** Apaga o print da galeria e do R2. Itens e temas que o marcaram passam a ignorá-lo. */
 export async function excluirPrint(id: string): Promise<R> {
-  await exigirSessao();
-  const ref = dbAdmin().collection('prints').doc(String(id));
+  await exigirAcao('prints');
+  const ref = (await banco()).collection('prints').doc(String(id));
   const chave = (await ref.get()).get('chave') as string | undefined;
   if (!chave) return { ok: false, erro: 'Print não encontrado.' };
   await ref.delete();
@@ -911,20 +920,20 @@ export async function excluirPrint(id: string): Promise<R> {
 
 /** Animação da logo, passo 1: link para o navegador mandar o vídeo direto ao Worker. */
 export async function prepararAnimacao(a: { mime: string; tamanho: number }): Promise<R<{ chave: string; url: string }>> {
-  await exigirSessao();
+  const ctx = await exigirAcao('molde');
   const mime = String(a?.mime ?? '');
   const erro = validarAnimacao(mime, Number(a?.tamanho));
   if (erro) return { ok: false, erro };
-  const chave = `envios/${crypto.randomUUID()}.${ANIMACAO_TIPOS[mime]}`;
+  const chave = envioParaMarca(ctx.marca.id, `envios/${crypto.randomUUID()}.${ANIMACAO_TIPOS[mime]}`);
   const [url] = await linksDeEnvio([chave]);
   return { ok: true, chave, url: url! };
 }
 
 /** Animação da logo, passo 2: com o vídeo no R2, troca a do perfil e apaga a antiga. */
 export async function salvarAnimacao(chave: string): Promise<R> {
-  await exigirSessao();
+  const ctx = await exigirAcao('molde');
   chave = String(chave ?? '');
-  if (!CHAVE_ANIMACAO.test(chave)) return { ok: false, erro: 'Envio inválido.' };
+  if (!CHAVE_ANIMACAO.test(envioDaMarca(ctx.marca.id, chave) ?? '')) return { ok: false, erro: 'Envio inválido.' };
   if (!(await existeNoR2(chave))) return { ok: false, erro: 'A animação não terminou de subir. Envie de novo.' };
   const antiga = (await lerPerfil()).animacaoChave;
   await salvarPerfil({ animacaoChave: chave });
@@ -934,7 +943,7 @@ export async function salvarAnimacao(chave: string): Promise<R> {
 }
 
 export async function removerAnimacao(): Promise<R> {
-  await exigirSessao();
+  await exigirAcao('molde');
   const antiga = (await lerPerfil()).animacaoChave;
   await salvarPerfil({ animacaoChave: '' });
   if (antiga) await apagarDoR2(antiga);

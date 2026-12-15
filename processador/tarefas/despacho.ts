@@ -3,12 +3,13 @@
  * próximo horário livre. Vaga que não cabe no orçamento é pulada (e avisada): não vira rascunho para gerar no mês seguinte.
  */
 import { ANTECEDENCIA_MIN, janelaDespacho, vagasNaJanela } from '../../lib/agenda.ts';
-import { ESTIMATIVA_POR_FORMATO, reais, reservar } from '../../lib/orcamento.ts';
+import { ESTIMATIVA_POR_FORMATO, competencia, reais, reservar } from '../../lib/orcamento.ts';
 import { campeoes, itemRemix, podeRemixar } from '../../lib/remix.ts';
 import { prazoLote } from '../../lib/lote.ts';
 import { feriasTerminaram, vagasDaLista } from '../../lib/ferias.ts';
 import { escolherVariante, formatoDoExperimento, noItem, type Experimento } from '../../lib/experimentos.ts';
 import { dataSp } from '../../lib/agenda.ts';
+import { ocuparVaga } from '../../lib/limites.ts';
 import { briefingDoItem, temaDaVez, tirarDaPauta } from '../../lib/pauta.ts';
 import { itemNovo, type Agenda, type Fila, type IdeiaPauta, type Item, type Tema } from '../../lib/tipos.ts';
 import { alertar } from '../alerta.ts';
@@ -95,6 +96,9 @@ export async function despacho(agora = new Date(), pre?: { margemH: number }): P
       const temaRef = original ? null : banco.collection('temas').doc(tema!.id);
       const tirada = temaRef ? tirarDaPauta((await t.get(temaRef)).get('pauta') as IdeiaPauta[] | undefined) : null;
       const ideia = tirada?.ideia ?? null;
+      const doPlano = await ocuparVaga(banco, t, vaga.fila, 1, agora);
+      if (!doPlano.ok) return { plano: doPlano.erro };
+      doPlano.gravar();
       const item = original
         ? itemRemix(original, { codigo: n, origem: 'agenda', instante: agoraIso() })
         : itemNovo({ codigo: n, fila: vaga.fila, formato: formatoDoExperimento(marcaExp, tema!.formatoPadrao), status: 'RASCUNHO', origem: 'agenda', instante: agoraIso(), temaId: tema!.id, tema: tema!.tema, ideia: ideia?.titulo, briefing: briefingDoItem(tema!.briefing, ideia?.descricao), destinos: tema!.destinos, prints: tema!.prints });
@@ -103,6 +107,7 @@ export async function despacho(agora = new Date(), pre?: { margemH: number }): P
       t.set(contador, { item: n }, { merge: true });
       t.set(banco.collection('itens').doc(String(n)), {
         ...item,
+        ...doPlano.campos,
         chaveIdempotencia: vaga.chave,
         ...(pre ? { lotePrazo: prazoLote(vaga.quando, pre.margemH) } : {}),
         ...(marcaExp ? { experimento: marcaExp } : {}),
@@ -112,6 +117,11 @@ export async function despacho(agora = new Date(), pre?: { margemH: number }): P
       return { n, acabou: !!tirada?.acabou };
     });
     if (!r2) continue;
+    if ('plano' in r2) {
+      mes.reservado = Math.max(0, mes.reservado - ESTIMATIVA_POR_FORMATO[original?.formato ?? tema!.formatoPadrao]);
+      await alertar(`A agenda de ${vaga.fila === 'post' ? 'posts' : 'Reels'} parou: ${r2.plano}`, undefined, { link: '/uso', chave: `limite_plano_${vaga.fila}_${competencia(agora)}` });
+      continue;
+    }
     const codigo = r2.n;
     criados.push(codigo);
     // Só na transição (a última ideia saiu): tema que nunca teve pauta não avisa.

@@ -23,6 +23,12 @@ export async function baixarArquivo(chave: string): Promise<Buffer> {
   return Buffer.from(await r.arrayBuffer());
 }
 
+/** Apaga do R2. Chave que não existe conta como apagada; qualquer outra falha lança. */
+export async function apagarArquivo(chave: string): Promise<void> {
+  const r = await fetch(`${amb('WORKER_URL')}/arquivos/${caminho(chave)}`, { method: 'DELETE', headers: { authorization: `Bearer ${amb('ARQUIVOS_SEGREDO')}` }, signal: AbortSignal.timeout(30_000) });
+  if (!r.ok) throw new Error(`Exclusão de ${chave} falhou: HTTP ${r.status}`);
+}
+
 const SETE_DIAS = 7 * 86_400;
 
 /** Link do aviso de "pronto", por 7 dias: o vídeo, a imagem ou, no carrossel, uma página com todas as lâminas. */

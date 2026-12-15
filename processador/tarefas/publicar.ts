@@ -2,13 +2,15 @@
  * Publica 1 item APROVADO (ou PUBLICANDO com trava vencida). A trava de 15 min e o `igMediaId`
  * gravado logo após o media_publish garantem uma publicação só, mesmo com a tarefa rodando de novo.
  */
+import { limitesDe } from '../../lib/bancoMarca.ts';
 import { decifrar } from '../../lib/cripto.ts';
 import { capaAguardando, capaDoReel } from '../../lib/capa.ts';
+import { PRINCIPAL } from '../../lib/clientes.ts';
 import { MAX_TENTATIVAS } from '../../lib/pipeline.ts';
 import { destinosDe, type Item } from '../../lib/tipos.ts';
 import { alertar, avisar } from '../alerta.ts';
 import { amb } from '../ambiente.ts';
-import { agoraIso, db } from '../firestore.ts';
+import { agoraIso, db, marcaAtual } from '../firestore.ts';
 import { acaoContainerAnterior, criarContainer, limite, midiaComLegenda, paramsDoItem, publicar as publicarMidia, statusContainer } from '../instagram.ts';
 import { linkPublico } from '../midia.ts';
 import { lerPerfil } from '../perfil.ts';
@@ -134,7 +136,13 @@ export async function publicar(): Promise<string> {
   // Capa da IA ainda gerando: espera (a Meta só aceita a capa na criação do post).
   const candidatos = todos.filter((i) => destinosDe(i).includes('instagram') && !capaAguardando(i)).sort((a, b) => a.atualizadoEm.localeCompare(b.atualizadoEm));
   if (!candidatos.length) return 'nada a publicar';
-  if (!perfil.tokenCifrado || !perfil.igUserId) return 'sem token da Meta (Configurações)';
+  if (!perfil.tokenCifrado || !perfil.igUserId) {
+    if (!limitesDe(db())) return 'sem token da Meta (Configurações)';
+    // Cliente sem Instagram conectado: o item sai da fila (cada rodada relê a fila de todos) e volta pelo "Tentar de novo".
+    for (const c of candidatos) await col().doc(c.id).update({ status: 'ERRO', erro: 'Instagram não conectado. Conecte em Configurações › Instagram e toque em "Tentar de novo".', atualizadoEm: agoraIso() });
+    await alertar(`${candidatos.length} post(s) não publicados: o Instagram não está conectado.`, undefined, { link: '/configuracoes' });
+    return 'sem token da Meta: itens em ERRO';
+  }
   for (const c of candidatos) {
     const item = await travar(c.id);
     if (!item) continue;
@@ -146,6 +154,8 @@ export async function publicar(): Promise<string> {
       const mediaId = await publicarItem(item, perfil.igUserId, decifrar(perfil.tokenCifrado, amb('POSTAI_CHAVE_CRIPTO')));
       // Grava antes de qualquer outra coisa: daqui em diante, nunca publicar de novo.
       await col().doc(item.id).update({ igMediaId: mediaId, publicadoEm: agoraIso(), status: 'PUBLICADO', travaPublicacaoAte: null, tentativas: 0, erro: null, atualizadoEm: agoraIso() });
+      // Cliente com regra "comente QUERO": o post novo entra já na próxima leitura de comentários, e não em até 6 h.
+      if (marcaAtual() !== PRINCIPAL) await db().doc('sistema/comentarios').set({ listaEm: null }, { merge: true });
       await avisar(`Item ${item.id} publicado no Instagram.`);
       return `item ${item.id}: publicado (${mediaId})`;
     } catch (e) {

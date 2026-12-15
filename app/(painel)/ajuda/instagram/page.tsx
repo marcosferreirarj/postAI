@@ -1,5 +1,7 @@
 /** Tutorial em tela: app da Meta com Instagram Login e token colado no painel, com a situação lida do servidor. */
 
+import { pode } from '@/lib/clientes';
+import { exigirContexto } from '@/lib/contexto';
 import { lerPerfil } from '@/lib/dados';
 import { salvarTokenMeta } from '../../acoes';
 import { Cabecalho } from '../../ui';
@@ -9,6 +11,7 @@ const META = 'https://developers.facebook.com/apps';
 const CONVITES = 'https://www.instagram.com/accounts/manage_access/';
 
 export default async function TutorialInstagram() {
+  const dono = pode((await exigirContexto()).cliente, 'chaves');
   const perfil = await lerPerfil();
   const chave = !!process.env.POSTAI_CHAVE_CRIPTO;
   const conectado = !!perfil.tokenCifrado;
@@ -17,13 +20,23 @@ export default async function TutorialInstagram() {
       <Cabecalho titulo="Instagram: passo a passo" sub="Configurações › Instagram" />
       <Cartao titulo="Situação">
         <p className="mb-4 text-sm text-(--mu)">
-          Para o postAI publicar no seu perfil. Leva uns 15 minutos, não custa nada e não precisa de Página do Facebook nem de revisão da Meta. Se uma
-          tela da Meta estiver diferente daqui, mande um print: ela muda os nomes dos menus com frequência.
+          Para o postAI publicar no seu perfil. Leva uns 15 minutos, não custa nada e não precisa de Página do Facebook nem de revisão da Meta.{' '}
+          {dono
+            ? 'Se uma tela da Meta estiver diferente daqui, mande um print: ela muda os nomes dos menus com frequência.'
+            : 'O app é criado na sua própria conta da Meta: o acesso é seu, e você pode cortar quando quiser. Nunca pedimos sua senha nem a chave secreta do app. Travou em alguma tela? Mande um print ao suporte e fazemos juntos.'}
         </p>
         <ul className="space-y-1 text-sm">
-          <Situacao feito={chave} texto="Chave de criptografia no servidor" />
+          {dono && <Situacao feito={chave} texto="Chave de criptografia no servidor" />}
           <Situacao feito={conectado} texto={conectado ? `5. Perfil conectado (@${perfil.username})` : '5. Perfil conectado'} />
         </ul>
+      </Cartao>
+
+      <Cartao titulo="Atenção: apps novos da Meta">
+        <p className="text-sm">
+          A Meta não deixa mais apps novos usarem a <strong>Configuração da API com login do Instagram</strong>, que é a usada neste passo a passo. Ele só
+          vale para quem já tem um app com essa opção no menu. Se o seu mostra apenas <strong>login unificado</strong> e <strong>login do Facebook</strong>,
+          pare aqui: o postAI ainda não aceita os tokens dessas duas opções.
+        </p>
       </Cartao>
 
       <Cartao titulo="Antes de começar">
@@ -67,7 +80,16 @@ export default async function TutorialInstagram() {
           <li>
             Confira que estão listadas <Codigo>instagram_business_basic</Codigo>, <Codigo>instagram_business_content_publish</Codigo>,{' '}
             <Codigo>instagram_business_manage_insights</Codigo> (métricas) e <Codigo>instagram_business_manage_comments</Codigo> (ler, responder e ocultar
-            comentários). Quem gerou o token antes dos comentários precisa gerar de novo. Se houver &quot;Adicionar&quot; ao lado de alguma, adicione.
+            comentários){!dono && (
+              <>
+                {' '}
+                e <Codigo>instagram_business_manage_messages</Codigo> (mensagens no Direct)
+              </>
+            )}. Quem gerou o token antes dos comentários precisa gerar de novo. Se houver &quot;Adicionar&quot; ao lado de alguma, adicione.
+          </li>
+          <li>
+            O botão <strong>Add all required permissions</strong> não inclui a de publicar nem a de métricas: adicione as duas em{' '}
+            <strong>Permissões e recursos</strong>, no mesmo menu, antes de gerar o token.
           </li>
         </Passos>
       </Cartao>
@@ -101,7 +123,7 @@ export default async function TutorialInstagram() {
 
       <Cartao titulo="5. Colar o token">
         <p className="mb-3 text-sm text-(--mu)">
-          O painel confere o token na Meta, guarda o @ e grava o token criptografado. Depois o processador renova sozinho quando faltar menos de 20 dias e
+          O painel confere o token na Meta, guarda o @ e grava o token criptografado. Depois {dono ? 'o processador' : 'o postAI'} renova sozinho quando faltar menos de 20 dias e
           avisa no WhatsApp se a renovação falhar.
         </p>
         {conectado ? (
@@ -124,7 +146,7 @@ export default async function TutorialInstagram() {
       <Cartao titulo="Depois (automático)">
         <ul className="list-disc space-y-2 pl-5 text-sm text-(--tx)">
           <li>Cada aprovado é publicado com o rótulo &quot;Feito com IA&quot; (se marcado), respeitando o limite diário da Meta.</li>
-          <li>As métricas dos últimos 30 dias são coletadas uma vez por dia e aparecem em Métricas.</li>
+          <li>As métricas dos últimos 30 dias são coletadas uma vez por dia e aparecem em {dono ? 'Métricas' : 'Resultados'}.</li>
         </ul>
       </Cartao>
     </main>

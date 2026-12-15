@@ -35,7 +35,7 @@ main{flex:1;padding:28px clamp(16px,3vw,36px) 48px;display:flex;flex-direction:c
 .pill.on{border-color:var(--tx);background:var(--tx);color:var(--bg);font-weight:600}
 .seg{display:grid;gap:6px}.seg button{min-height:40px;border-radius:10px;border:1px solid var(--ln);background:var(--sf);font-size:13px;font-weight:500;cursor:pointer}
 .seg button.on{border:2px solid var(--blue);background:var(--bs);color:var(--bi);font-weight:600}
-input[type=text],input[type=search],input[type=tel],input[type=password],input[type=number],input[type=time],input[type=date],input[type=datetime-local],input:not([type]),select,textarea{height:42px;padding:0 12px;border-radius:10px;border:1px solid var(--ln);background:var(--sf);font-size:16px;width:100%}
+input[type=text],input[type=search],input[type=tel],input[type=email],input[type=url],input[type=password],input[type=number],input[type=time],input[type=date],input[type=datetime-local],input:not([type]),select,textarea{height:42px;padding:0 12px;border-radius:10px;border:1px solid var(--ln);background:var(--sf);font-size:16px;width:100%}
 textarea{height:auto;padding:10px 12px;line-height:1.5;resize:vertical}
 input[type=checkbox]{width:18px;height:18px;accent-color:var(--blue)}
 label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}

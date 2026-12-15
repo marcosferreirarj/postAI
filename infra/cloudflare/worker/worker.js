@@ -4,12 +4,14 @@
  *   GET/HEAD   /m/<chave>?e=&s=    download por link assinado (a Meta busca a mídia aqui); `&baixar=<nome>` manda como anexo
  *   PUT        /up/envios/<arq>?e=&s= envio direto do navegador do painel (JPEG, MP4, MOV, WebM), por link assinado só para envio
  *   POST       /whatsapp/<segredo> webhook da Evolution → grava em `entradaWhatsapp`
+ *   GET        /w/<link>[/<post>] link do WhatsApp da marca (bio do Instagram) → 302 para wa.me, com a contagem de cliques do dia
  *   cron 15 min                    vigia: processador sem sinal há 15 min → e-mail pela Resend (uma vez por parada)
  * Plano grátis: 10 ms de CPU por requisição; esperar `fetch`/R2 não conta CPU.
  */
 import { alvoDeEnvio, conferirAssinatura } from '../../../lib/assinatura.ts';
 import { PAINEL_URL_PADRAO, enviarResend, montarEmail } from '../../../lib/emails.ts';
-import { criarDocumento, lerDocumento, tokenGoogle } from './firestoreRest.js';
+import { destinoWhatsapp, ehRobo } from '../../../lib/linkWhatsapp.ts';
+import { criarDocumento, lerDocumento, somarCampos, tokenGoogle } from './firestoreRest.js';
 
 const nada = (status) => new Response(null, { status });
 
@@ -93,6 +95,44 @@ async function whatsapp(req, env, segredo) {
   return nada(200);
 }
 
+const LINK_MS = 5 * 60_000;
+const REPETIDO_MS = 10 * 60_000;
+const links = new Map(); // slug → { link, em }
+const cliques = new Map(); // "<ip> <slug>" → quando
+
+// shortcut: memória de cada instância do Worker: o mesmo IP pode contar de novo em outra; para número exato, usar Durable Object.
+function repetido(chave, agora) {
+  if (cliques.size > 5000) cliques.clear();
+  const antes = cliques.get(chave);
+  if (antes && agora - antes < REPETIDO_MS) return true;
+  cliques.set(chave, agora);
+  return false;
+}
+
+async function irParaWhatsapp(req, env, slug, post, ctx) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return nada(405);
+  if (!/^[a-z0-9-]{3,40}$/.test(slug) || (post !== undefined && !/^\d{1,9}$/.test(post))) return nada(404);
+  const agora = Date.now();
+  let l = links.get(slug);
+  if (!l || agora - l.em > LINK_MS) {
+    const token = await tokenGoogle(env.FIREBASE_SA_JSON);
+    l = { link: await lerDocumento(env.FIREBASE_PROJECT_ID, `links/${slug}`, token), em: agora };
+    if (links.size > 2000) links.clear();
+    links.set(slug, l);
+  }
+  if (!l.link) return nada(404);
+  const gente = req.method === 'GET' && !ehRobo(req.headers.get('user-agent')) && !repetido(`${req.headers.get('cf-connecting-ip') ?? ''} ${slug}/${post ?? ''}`, agora);
+  // A pessoa chega ao WhatsApp mesmo se a contagem falhar.
+  if (gente) ctx?.waitUntil(contarClique(env, l.link.marca, post, agora).catch((e) => console.error(`clique: ${String(e)}`)));
+  return new Response(null, { status: 302, headers: { location: destinoWhatsapp(l.link), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+}
+
+async function contarClique(env, marca, post, agora) {
+  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(agora));
+  const token = await tokenGoogle(env.FIREBASE_SA_JSON);
+  await somarCampos(env.FIREBASE_PROJECT_ID, `marcas/${marca}/cliquesLink/${dia}`, { dia }, ['total', post ? `p${Number(post)}` : 'bio'], token);
+}
+
 const PARADO_MS = 15 * 60_000;
 
 /** Lê `sistema/processador.vistoEm`; se passou de 15 min, avisa por e-mail. A chave da Resend é o último sinal: 1 e-mail por parada. */
@@ -118,12 +158,13 @@ export default {
   async scheduled(_evento, env, ctx) {
     ctx.waitUntil(vigiarProcessador(env).then((r) => console.log(`vigia: ${r}`), (e) => console.error(`vigia: ${String(e)}`)));
   },
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const [, rota, ...resto] = url.pathname.split('/');
     if (rota === 'arquivos') return arquivos(req, env, resto.join('/'));
     if (rota === 'm') return midia(req, env, resto.join('/'), url);
     if (rota === 'up') return envio(req, env, resto.join('/'), url);
+    if (rota === 'w' && (resto.length === 1 || resto.length === 2)) return irParaWhatsapp(req, env, resto[0], resto[1], ctx);
     if (rota === 'whatsapp' && resto.length === 1) return whatsapp(req, env, resto[0]);
     return nada(404);
   },

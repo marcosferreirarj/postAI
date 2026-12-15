@@ -1,5 +1,5 @@
 /**
- * Chaves de integração (YouTube, TikTok, Gemini): primeiro as cadastradas no painel (`config/chaves`, segredos
+ * Chaves de integração (YouTube, TikTok, Gemini e, no /admin, Mercado Pago e app único da Meta): primeiro as cadastradas no painel (`config/chaves`, segredos
  * cifrados com POSTAI_CHAVE_CRIPTO), depois as variáveis de ambiente. Sem `server-only`: o processador importa.
  */
 
@@ -15,6 +15,9 @@ export interface ChavesDoc {
   tiktokChave?: string;
   tiktokSegredoCifrado?: string;
   geminiCifrado?: string;
+  mercadoPagoCifrado?: string;
+  instagramId?: string;
+  instagramSegredoCifrado?: string;
   atualizadoEm?: string;
 }
 
@@ -22,6 +25,10 @@ export interface Chaves {
   youtube: { id: string; segredo: string; origem: Origem } | null;
   tiktok: { chave: string; segredo: string; origem: Origem } | null;
   gemini: { chave: string; origem: Origem } | null;
+  /** Conta que recebe as assinaturas. Só pelo /admin. */
+  mercadoPago: { token: string } | null;
+  /** App único da Meta, aprovado na análise: liga o botão "Conectar com o Instagram". Só pelo /admin. */
+  instagram: { id: string; segredo: string } | null;
 }
 
 function abrir(cifrado: string | undefined, chaveCripto: string | undefined): string {
@@ -39,11 +46,15 @@ export function resolverChaves(doc: ChavesDoc | undefined, env: Record<string, s
   const ytSeg = abrir(d.youtubeSegredoCifrado, chaveCripto);
   const tkSeg = abrir(d.tiktokSegredoCifrado, chaveCripto);
   const gem = abrir(d.geminiCifrado, chaveCripto);
+  const mpToken = abrir(d.mercadoPagoCifrado, chaveCripto);
+  const igSeg = abrir(d.instagramSegredoCifrado, chaveCripto);
   const { YOUTUBE_CLIENT_ID: eyId, YOUTUBE_CLIENT_SECRET: eySeg, TIKTOK_CLIENT_KEY: etChave, TIKTOK_CLIENT_SECRET: etSeg, GEMINI_API_KEY: eGem } = env;
   return {
     youtube: d.youtubeId && ytSeg ? { id: d.youtubeId, segredo: ytSeg, origem: 'painel' } : eyId && eySeg ? { id: eyId, segredo: eySeg, origem: 'ambiente' } : null,
     tiktok: d.tiktokChave && tkSeg ? { chave: d.tiktokChave, segredo: tkSeg, origem: 'painel' } : etChave && etSeg ? { chave: etChave, segredo: etSeg, origem: 'ambiente' } : null,
     gemini: gem ? { chave: gem, origem: 'painel' } : eGem ? { chave: eGem, origem: 'ambiente' } : null,
+    mercadoPago: mpToken ? { token: mpToken } : null,
+    instagram: d.instagramId && igSeg ? { id: d.instagramId, segredo: igSeg } : null,
   };
 }
 

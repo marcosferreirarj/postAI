@@ -14,12 +14,13 @@ export function listaPermitida(bruta: string | undefined): string[] {
   return (bruta ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
 }
 
-/** Entra só quem fez login com Google, tem e-mail verificado e está na lista. */
-export function podeEntrar(claims: ClaimsLogin | null, permitidos: string[]): boolean {
-  if (!claims || claims.firebase?.sign_in_provider !== 'google.com') return false;
-  if (claims.email_verified !== true || !claims.email) return false;
-  return permitidos.includes(claims.email.toLowerCase());
+/** Login que vale: Google ou e-mail e senha, sempre com o e-mail confirmado. A autorização vem depois, pelo banco. */
+export function loginValido(claims: ClaimsLogin | null): boolean {
+  return !!claims?.email && claims.email_verified === true && ['google.com', 'password'].includes(claims.firebase?.sign_in_provider ?? '');
 }
+
+/** Só sessão do Google pode ser de admin: senha vazada de um e-mail de admin não abre /admin. */
+export const loginDeAdmin = (claims: ClaimsLogin | null): boolean => loginValido(claims) && claims!.firebase!.sign_in_provider === 'google.com';
 
 /** Cookie do bypass local: o navegador automatizado (Playwright) manda o segredo de `PAINEL_BYPASS_LOCAL`. */
 export const COOKIE_BYPASS = '__bypass_local';

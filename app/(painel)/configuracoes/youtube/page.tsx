@@ -4,7 +4,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { cifrar } from '@/lib/cripto';
 import { salvarPerfil } from '@/lib/dados';
-import { exigirSessao } from '@/lib/firebase/sessao';
+import { exigirAcao } from '@/lib/contexto';
 import { meuCanal, trocarCodigo } from '@/lib/youtube';
 import { COOKIE_ESTADO_YT, credenciaisYoutube, urlRetornoYoutube } from '@/lib/youtubePainel';
 
@@ -13,7 +13,7 @@ function voltar(erro: string): never {
 }
 
 export default async function RetornoYoutube({ searchParams }: { searchParams: Promise<{ code?: string; state?: string; error?: string }> }) {
-  await exigirSessao();
+  await exigirAcao('youtube');
   const { code, state, error } = await searchParams;
   if (error) voltar(`O Google não autorizou: ${error}`);
   const esperado = (await cookies()).get(COOKIE_ESTADO_YT)?.value;

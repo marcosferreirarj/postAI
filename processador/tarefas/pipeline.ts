@@ -8,6 +8,7 @@ import { SIMILARIDADE_MAX, melhorVersao, similaridade } from '../../lib/versoes.
 import { copiaDoOriginal } from '../../lib/remix.ts';
 import { historicoDoTema } from '../../lib/pauta.ts';
 import { economico, esperaLote, parado } from '../../lib/lote.ts';
+import { devolverVaga } from '../../lib/limites.ts';
 import { limitarHashtags, textoAprendizado, type Experimento } from '../../lib/experimentos.ts';
 import { decidirItem } from '../../lib/aprovacao.ts';
 import { escolherVersao } from '../../lib/gastos.ts';
@@ -269,6 +270,7 @@ export async function concluirFerias(final: Item): Promise<boolean> {
   const cfg = await lerAutonomia();
   if ((final.nota ?? 0) < f.notaMinima) {
     await atualizar(final.id, { status: 'DESCARTADO' });
+    await devolverVaga(db(), final.id);
     await registrarAcaoAuto(cfg, { tipo: 'feriasDescarte', alvo: `itens/${final.id}`, regra: `ferias.notaMinima ${f.notaMinima}`, detalhe: `nota ${final.nota ?? '—'} abaixo de ${f.notaMinima} depois de ${final.reescritas} reescrita(s); a reserva voltou`, nota: final.nota });
     await notificar(db(), { tipo: 'esperando', titulo: `#${final.id} descartado nas férias`, texto: `Nota ${final.nota ?? '—'} abaixo da mínima das férias (${f.notaMinima}).`, link: `/aprovacoes?item=${final.id}`, chave: `ferias_descarte_${final.id}` });
     return true;
@@ -329,6 +331,7 @@ async function executar(item: Item, perfil: Perfil): Promise<string> {
     if (tentativas >= MAX_TENTATIVAS) {
       await atualizar(item.id, { status: 'ERRO', erro, tentativas });
       await liberarReserva(item.id);
+      await devolverVaga(db(), item.id);
       await alertar(`Item ${item.id} parou na etapa ${etapa} depois de ${tentativas} tentativas: ${erro}`, item.id);
       return `item ${item.id}: ERRO em ${etapa}`;
     }

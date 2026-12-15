@@ -7,6 +7,7 @@ import { useState, useTransition } from 'react';
 import type { Ideia, Tema } from '@/lib/tipos';
 import { descartarIdeia, gerarDaIdeia, gerarIdeias, ideiaParaPauta, ideiaParaTema, restaurarIdeia } from '../acoes';
 import { avisar } from '../Avisos';
+import { usePlano } from '../Plano';
 import { FMT, Icone, dinheiro } from '../ui';
 import { AnexoReferencia, custoReferencia, montarReferencia } from './AnexoReferencia';
 
@@ -15,6 +16,7 @@ const corEtiqueta = (t: string) => (/\d\d\/\d\d/.test(t) ? 'c-warn' : /m[ée]tri
 export function Ideias({ ideias, temas }: { ideias: Ideia[]; temas: Pick<Tema, 'id' | 'tema' | 'fila'>[] }) {
   const router = useRouter();
   const [pendente, iniciar] = useTransition();
+  const custos = usePlano().tem('custos');
   const [pedido, setPedido] = useState('');
   const [considerar, setConsiderar] = useState({ metricas: true, datas: true, negocio: true });
   const [pensando, setPensando] = useState(false);
@@ -60,7 +62,7 @@ export function Ideias({ ideias, temas }: { ideias: Ideia[]; temas: Pick<Tema, '
                 Pensando…
               </>
             ) : (
-              `Gerar 5 ideias · ≈ ${dinheiro(0.06 + custoReferencia(referencia))}`
+              `Gerar 5 ideias${custos ? ` · ≈ ${dinheiro(0.06 + custoReferencia(referencia))}` : ''}`
             )}
           </button>
         </form>

@@ -6,6 +6,7 @@ import { useState, useTransition } from 'react';
 import type { ConfigNotificacoes, EventoEmail } from '@/lib/notificacoes';
 import { enviarEmailTeste, salvarNotificacoes } from '../acoesNotificacoes';
 import { avisar } from '../Avisos';
+import { usePlano } from '../Plano';
 import { DN } from '../ui';
 
 const EVENTOS: [EventoEmail, string, string][] = [
@@ -15,9 +16,18 @@ const EVENTOS: [EventoEmail, string, string][] = [
   ['erro', 'Erros e falhas', 'Publicação que falhou, token perto de vencer, processador parado.'],
 ];
 
+/** Para loja e agência: sem falar em custo da IA nem no processador. */
+const EVENTOS_CLIENTE: typeof EVENTOS = [
+  ['resumo', 'Resumo semanal', 'Publicados, alcance, salvamentos e seguidores da semana.'],
+  ['orcamento', 'Limite de uso', 'Quando a criação de posts pausa porque o limite do mês foi atingido.'],
+  EVENTOS[2]!,
+  ['erro', 'Erros e falhas', 'Publicação que falhou ou Instagram que precisa ser conectado de novo.'],
+];
+
 export function ConfigEmail({ inicial, aba }: { inicial: ConfigNotificacoes; aba: 'email' | 'notificacoes' }) {
   const [c, setC] = useState(inicial);
   const [pendente, iniciar] = useTransition();
+  const dono = usePlano().tem('custos');
   const salvar = () => iniciar(async () => void avisar(await salvarNotificacoes(c)));
 
   if (aba === 'email')
@@ -25,7 +35,7 @@ export function ConfigEmail({ inicial, aba }: { inicial: ConfigNotificacoes; aba
       <section className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 640 }}>
         <h2>E-mail</h2>
         <p className="small mu" style={{ margin: 0 }}>
-          Para onde vão as notificações por e-mail. Todas continuam no sino do painel, com ou sem e-mail. O envio usa a Resend (plano grátis: 100 por dia); a chave fica no processador.
+          Para onde vão as notificações por e-mail. Todas continuam no sino do painel, com ou sem e-mail. {dono && 'O envio usa a Resend (plano grátis: 100 por dia); a chave fica no processador.'}
         </p>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <span className="small" style={{ fontWeight: 600 }}>Destinatário</span>
@@ -46,7 +56,7 @@ export function ConfigEmail({ inicial, aba }: { inicial: ConfigNotificacoes; aba
   return (
     <section className="card pad" style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 720 }}>
       <h2>O que vai por e-mail</h2>
-      {EVENTOS.map(([k, nome, desc]) => (
+      {(dono ? EVENTOS : EVENTOS_CLIENTE).map(([k, nome, desc]) => (
         <label key={k} style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
           <input type="checkbox" checked={c.eventos[k]} onChange={(e) => setC({ ...c, eventos: { ...c.eventos, [k]: e.target.checked } })} style={{ marginTop: 3 }} />
           <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>

@@ -79,3 +79,20 @@ export async function lerDocumento(projeto, caminho, token) {
   if (!r.ok) throw new Error(`firestore ${r.status}`);
   return deValor({ mapValue: { fields: (await r.json()).fields ?? {} } });
 }
+
+/** Soma 1 em cada campo de `contadores` e grava `fixos` (texto), criando o documento se preciso, numa gravação só. */
+export async function somarCampos(projeto, caminho, fixos, contadores, token) {
+  const nome = `projects/${projeto}/databases/(default)/documents/${caminho}`;
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${projeto}/databases/(default)/documents:commit`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      writes: [{
+        update: { name: nome, fields: Object.fromEntries(Object.entries(fixos).map(([k, v]) => [k, { stringValue: String(v) }])) },
+        updateMask: { fieldPaths: Object.keys(fixos) },
+        updateTransforms: contadores.map((c) => ({ fieldPath: c, increment: { integerValue: '1' } })),
+      }],
+    }),
+  });
+  if (!r.ok) throw new Error(`firestore ${r.status}`);
+}

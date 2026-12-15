@@ -2,6 +2,7 @@
 
 import type { CSSProperties, ReactNode } from 'react';
 import { ESTIMATIVA_POR_FORMATO, reais } from '@/lib/orcamento';
+import { usePlano } from './Plano';
 import { DESTINOS, type Destino, type Fila, type Formato, type Item } from '@/lib/tipos';
 
 const ICONES = {
@@ -85,6 +86,9 @@ export const NOME_DESTINO = { instagram: 'Instagram', youtube: 'YouTube Shorts',
 
 /** "Publicar em" dos formulários de vídeo: qualquer combinação; destino sem conexão (`conectado[d] === false`) fica desativado. */
 export function PublicarEm({ valor, onChange, conectado = {} }: { valor: Destino[]; onChange: (d: Destino[]) => void; conectado?: Partial<Record<Destino, boolean>> }) {
+  // Só em Client Components. Cliente sem YouTube nem TikTok publica sempre no Instagram: não há o que escolher.
+  const { tem } = usePlano();
+  if (!tem('youtube') && !tem('tiktok')) return null;
   return (
     <fieldset style={{ border: 0, margin: 0, padding: 0, display: 'flex', gap: 16, flexWrap: 'wrap' }} className="small">
       <legend style={{ fontWeight: 600, marginBottom: 6 }}>Publicar em</legend>

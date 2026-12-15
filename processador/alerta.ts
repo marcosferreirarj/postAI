@@ -3,6 +3,8 @@
  * aprovação; só recebe alertas enquanto o e-mail não estiver configurado (sem RESEND_API_KEY). Nunca lança.
  */
 import { createHash } from 'node:crypto';
+import { escondeValores } from '../lib/bancoMarca.ts';
+import { semValores } from '../lib/clientes.ts';
 import { diaSp, notificar, type TipoNotificacao } from '../lib/notificacoes.ts';
 import { agoraIso, db } from './firestore.ts';
 import { enviarTexto } from './evolution.ts';
@@ -18,6 +20,7 @@ export interface OpcoesAlerta {
 export async function alertar(texto: string, itemId?: string, o: OpcoesAlerta = {}): Promise<void> {
   console.error(`alerta${itemId ? ` [item ${itemId}]` : ''}: ${texto}`);
   try {
+    if (escondeValores(db())) texto = semValores(texto);
     await db().collection('logs').add({ nivel: 'alerta', texto, item: itemId ?? null, em: agoraIso() });
     const chave = o.chave ?? `alerta_${diaSp(new Date())}_${createHash('sha1').update(texto).digest('hex').slice(0, 12)}`;
     const titulo = texto.split(/(?<=[.:])\s/)[0]!.slice(0, 120);

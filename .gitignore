@@ -16,3 +16,8 @@ meta-token.txt
 
 # anexos gerados por scripts/kit-auditoria-youtube.mjs
 auditoria-youtube/
+
+# capturas do npm run e2e
+.e2e/
+firebase-debug.log
+firestore-debug.log

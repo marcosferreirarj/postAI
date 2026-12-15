@@ -6,12 +6,16 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ESTIMATIVA_CAPA } from '@/lib/orcamento';
-import { FORMATOS, type Destino, type Formato } from '@/lib/tipos';
+import type { Recurso } from '@/lib/clientes';
+import type { Destino, Formato } from '@/lib/tipos';
 import { estadoGeracao, gerarAgora } from './acoes';
+import { sairDoVerComo, trocarMarca } from './acoesConta';
 import { encerrarFerias } from './acoesFerias';
 import { SeletorPrints, type PrintResumo } from './SeletorPrints';
 import { avisar } from './Avisos';
+import { Sair } from '../Sair';
 import { Modal } from './Modal';
+import { SoCusto, usePlano } from './Plano';
 import { BotaoSino, Sino } from './Sino';
 import { FMT, Icone, Logo, PublicarEm, dinheiro, type NomeIcone } from './ui';
 
@@ -28,19 +32,32 @@ export const TELAS = [
   ['/configuracoes', 'Configurações', 'cfg'],
   ['/comentarios', 'Comentários', 'chat'],
   ['/experimentos', 'Experimentos', 'spark'],
+  ['/uso', 'Uso do plano', 'coin'],
+  ['/marcas', 'Marcas', 'lib'],
+  ['/conversas', 'Conversas', 'chat'],
+  ['/anuncios', 'Anúncios', 'up'],
 ] as const satisfies readonly (readonly [string, string, NomeIcone])[];
 
 /** Grupos do menu lateral (índices de TELAS). */
 const GRUPOS: [string, number[]][] = [
   ['Visão geral', [0, 1, 2]],
   ['Conteúdo', [3, 4]],
-  ['Desempenho', [5, 11]],
-  ['Engajamento', [10]],
+  ['Desempenho', [5, 11, 15]],
+  ['Engajamento', [10, 14]],
   ['Automação', [6, 7, 8]],
-  ['Sistema', [9]],
+  ['Sistema', [12, 13, 9]],
 ];
+/** Telas que nem todo tipo de cliente tem. */
+const RECURSO: Record<string, Recurso> = { '/piloto': 'piloto', '/custos': 'custos', '/experimentos': 'experimentos', '/uso': 'uso', '/marcas': 'marcas', '/conversas': 'conversas', '/anuncios': 'anuncios' };
+function useTelas() {
+  const { tem } = usePlano();
+  return (i: number) => {
+    const r = RECURSO[TELAS[i]![0]];
+    return !r || tem(r);
+  };
+}
 /** Telas que no celular ficam no "Mais". */
-const NO_MAIS = [3, 4, 5, 11, 6, 7, 8, 9];
+const NO_MAIS = [3, 4, 5, 11, 15, 14, 6, 7, 8, 12, 13, 9];
 
 export interface DadosCasca {
   pendentes: number;
@@ -62,6 +79,15 @@ export interface DadosCasca {
   naoLidas: number;
   /** Comentários esperando você. */
   comentarios: number;
+  /** Posts e Reels do mês, para quem tem limite do plano; `null` = canal dark. */
+  uso: { post: number; video: number; posts: number; reels: number } | null;
+  /** Marcas do cliente (a agência troca no topo) e a que está aberta. */
+  marcas: { id: string; nome: string }[];
+  marca: string;
+  /** Nome do cliente que o admin está vendo, só para leitura. */
+  verComo: string | null;
+  /** Mostra o link do /admin (a conta do dono; a página confere de novo). */
+  admin: boolean;
   /** Férias ativas (faixa em todas as telas). */
   ferias: { inicio: string; fim: string; encerrando: boolean } | null;
 }
@@ -80,6 +106,51 @@ function FaixaFerias({ f }: { f: NonNullable<DadosCasca['ferias']> }) {
         </button>
       )}
     </div>
+  );
+}
+
+/** Faixa do admin vendo como o cliente: nada grava. */
+function FaixaVerComo({ nome }: { nome: string }) {
+  return (
+    <div role="status" className="small" style={{ position: 'sticky', top: 0, zIndex: 41, display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', padding: '6px 12px', background: 'var(--was)', color: 'var(--wa)' }}>
+      <b>Vendo como {nome} · só leitura</b>
+      <form action={sairDoVerComo}>
+        <button className="btn2 sm">Voltar ao admin</button>
+      </form>
+    </div>
+  );
+}
+
+/** Troca de marca da agência. */
+function TrocaMarca({ d }: { d: DadosCasca }) {
+  const [trocando, setTrocando] = useState(false);
+  if (d.marcas.length < 2) return null;
+  return (
+    <label className="f" style={{ padding: '0 6px' }}>
+      <span className="xs mu">Marca</span>
+      <select value={d.marca} disabled={trocando} onChange={(e) => (setTrocando(true), void trocarMarca(e.target.value).finally(() => setTrocando(false)))}>
+        {d.marcas.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.nome}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function UsoDoPlano({ u, mes }: { u: NonNullable<DadosCasca['uso']>; mes: string }) {
+  const total = u.posts + u.reels;
+  return (
+    <Link href="/uso" style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 10, padding: 14, borderRadius: 12, background: 'var(--sf2)', color: 'inherit', textDecoration: 'none' }}>
+      <span className="xs mu">Uso de {mes}</span>
+      <b>
+        {u.post + u.video} de {total} posts
+      </b>
+      <div className="bar" style={{ height: 6 }}>
+        <i style={{ width: `${total ? Math.min(100, ((u.post + u.video) / total) * 100) : 0}%` }} />
+      </div>
+    </Link>
   );
 }
 
@@ -126,17 +197,13 @@ function useTema(): [boolean, () => void] {
   ];
 }
 
-async function sair() {
-  await fetch('/api/sessao', { method: 'DELETE' });
-  window.location.assign('/login');
-}
-
 export function Casca({ d, children }: { d: DadosCasca; children: ReactNode }) {
   const pathname = usePathname();
   const [escuro, alternarTema] = useTema();
   const [mais, setMais] = useState(false);
   const [busca, setBusca] = useState(false);
   const [gerar, setGerar] = useState<Formato | null>(null);
+  const temTela = useTelas();
   const ativa = (href: string) => (href === '/' ? pathname === '/' : pathname.startsWith(href));
   const p = d.teto ? d.gasto / d.teto : 0;
 
@@ -209,43 +276,53 @@ export function Casca({ d, children }: { d: DadosCasca; children: ReactNode }) {
             </Link>
             <BotaoSino naoLidas={d.naoLidas} />
           </div>
-          {GRUPOS.map(([nome, idx]) => (
+          <TrocaMarca d={d} />
+          {GRUPOS.map(([nome, todas]) => [nome, todas.filter(temTela)] as const).filter(([, idx]) => idx.length).map(([nome, idx]) => (
             <div key={nome} className="grp">
               <span>{nome}</span>
               {idx.map((i) => L(TELAS[i]!, i === 1 ? badge : i === 10 ? bdgCom : i === 9 && d.pendenciaConfig ? <span className="dot" aria-label="Pendências" /> : null))}
             </div>
           ))}
-          <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 10, padding: 14, borderRadius: 12, background: 'var(--sf2)' }}>
-            <div className="xs mu" style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>Gasto de {d.mesNome}</span>
-              <span>{Math.round(p * 100)}%</span>
+          {d.uso ? (
+            <UsoDoPlano u={d.uso} mes={d.mesNome} />
+          ) : (
+            <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 10, padding: 14, borderRadius: 12, background: 'var(--sf2)' }}>
+              <div className="xs mu" style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>Gasto de {d.mesNome}</span>
+                <span>{Math.round(p * 100)}%</span>
+              </div>
+              <div style={{ fontWeight: 600 }}>
+                {dinheiro(d.gasto)}{' '}
+                <span className="mu" style={{ fontWeight: 400 }}>
+                  de {dinheiro(d.teto).replace('R$ ', '')}
+                </span>
+              </div>
+              <div className="bar" style={{ height: 6 }}>
+                <i style={{ width: `${Math.min(100, p * 100)}%` }} />
+              </div>
             </div>
-            <div style={{ fontWeight: 600 }}>
-              {dinheiro(d.gasto)}{' '}
-              <span className="mu" style={{ fontWeight: 400 }}>
-                de {dinheiro(d.teto).replace('R$ ', '')}
-              </span>
-            </div>
-            <div className="bar" style={{ height: 6 }}>
-              <i style={{ width: `${Math.min(100, p * 100)}%` }} />
-            </div>
-          </div>
+          )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button type="button" className="btn2 sm" onClick={alternarTema} style={{ flex: 1 }}>
               <Icone n={escuro ? 'sun' : 'moon'} s={16} />
               {escuro ? 'Tema claro' : 'Tema escuro'}
             </button>
-            <button type="button" className="btn2 sm" onClick={sair}>
-              Sair
-            </button>
+            <Sair />
           </div>
           <div className="xs mu" style={{ padding: '0 6px' }}>
             {d.email}
+            {d.admin && (
+              <>
+                {' · '}
+                <Link href="/admin">Admin</Link>
+              </>
+            )}
           </div>
         </aside>
-        {d.ferias ? (
+        {d.ferias || d.verComo ? (
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-            <FaixaFerias f={d.ferias} />
+            {d.verComo && <FaixaVerComo nome={d.verComo} />}
+            {d.ferias && <FaixaFerias f={d.ferias} />}
             {children}
           </div>
         ) : (
@@ -277,14 +354,19 @@ export function Casca({ d, children }: { d: DadosCasca; children: ReactNode }) {
           Notificações
           {d.naoLidas > 0 && <span className="bdg">{d.naoLidas}</span>}
         </button>
-        {NO_MAIS.map((i) => L(TELAS[i]!))}
+        <TrocaMarca d={d} />
+        {NO_MAIS.filter(temTela).map((i) => L(TELAS[i]!))}
+        {d.admin && (
+          <Link className="nv" href="/admin">
+            <Icone n="lock" />
+            Admin
+          </Link>
+        )}
         <button type="button" className="btn2" onClick={alternarTema}>
           <Icone n={escuro ? 'sun' : 'moon'} s={16} />
           {escuro ? 'Tema claro' : 'Tema escuro'}
         </button>
-        <button type="button" className="btn2" onClick={sair}>
-          Sair ({d.email})
-        </button>
+        <Sair className="btn2">Sair ({d.email})</Sair>
       </Modal>
 
       <Sino />
@@ -296,10 +378,11 @@ export function Casca({ d, children }: { d: DadosCasca; children: ReactNode }) {
 
 function Busca({ aberto, onFechar, d }: { aberto: boolean; onFechar: () => void; d: DadosCasca }) {
   const [q, setQ] = useState('');
+  const temTela = useTelas();
   const router = useRouter();
   const v = q.toLowerCase().trim();
   const res = [
-    ...TELAS.filter(([, l]) => !v || l.toLowerCase().includes(v)).map(([href, l]) => ({ l: 'Tela · ' + l, href })),
+    ...TELAS.filter((_, i) => temTela(i)).filter(([, l]) => !v || l.toLowerCase().includes(v)).map(([href, l]) => ({ l: 'Tela · ' + l, href })),
     ...d.itens.filter((i) => v && `${i.titulo} #${i.codigo}`.toLowerCase().includes(v)).map((i) => ({ l: `#${i.codigo} · ${i.titulo}`, href: `/aprovacoes?item=${i.codigo}` })),
     ...d.temas.filter((t) => v && t.tema.toLowerCase().includes(v)).map((t) => ({ l: 'Tema · ' + t.tema, href: `/ideias/${t.id}` })),
   ].slice(0, 9);
@@ -345,6 +428,7 @@ function Busca({ aberto, onFechar, d }: { aberto: boolean; onFechar: () => void;
 }
 
 function GerarAgora({ formato, onFechar, d }: { formato: Formato | null; onFechar: () => void; d: DadosCasca }) {
+  const { tem, formatos } = usePlano();
   const [f, setF] = useState<Formato>('imagem');
   const [tema, setTema] = useState('');
   const [assunto, setAssunto] = useState('');
@@ -394,11 +478,13 @@ function GerarAgora({ formato, onFechar, d }: { formato: Formato | null; onFecha
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <b className="small">Formato</b>
         <div className="seg" style={{ gridTemplateColumns: 'repeat(2,minmax(0,1fr))' }}>
-          {FORMATOS.map((k) => (
+          {formatos.map((k) => (
             <button key={k} type="button" className={k === f ? 'on' : ''} onClick={() => setF(k)} aria-pressed={k === f}>
               {FMT[k].n}
-              <br />
-              <span className="xs mu">≈ {dinheiro(FMT[k].est)}</span>
+              <SoCusto>
+                <br />
+                <span className="xs mu">≈ {dinheiro(FMT[k].est)}</span>
+              </SoCusto>
             </button>
           ))}
         </div>
@@ -436,16 +522,24 @@ function GerarAgora({ formato, onFechar, d }: { formato: Formato | null; onFecha
         </label>
       )}
       {tema === '__livre' && <input type="text" autoFocus value={assunto} onChange={(e) => setAssunto(e.target.value)} placeholder="Assunto do item" aria-label="Assunto do item" maxLength={200} />}
-      {f !== 'reel_omni' && <SeletorPrints prints={d.prints} valor={prints} onChange={setPrints} />}
+      {tem('prints') && f !== 'reel_omni' && <SeletorPrints prints={d.prints} valor={prints} onChange={setPrints} />}
       {video && <PublicarEm valor={destinos} onChange={setDestinos} conectado={{ youtube: d.youtube, tiktok: d.tiktok }} />}
       {video && (
         <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <input type="checkbox" checked={capaIa} onChange={(e) => setCapaIa(e.target.checked)} />
-          Capa personalizada com IA (Reel e thumbnail do Short) · ≈ {dinheiro(ESTIMATIVA_CAPA)}
+          Capa personalizada com IA<SoCusto> (Reel e thumbnail do Short) · ≈ {dinheiro(ESTIMATIVA_CAPA)}</SoCusto>
         </label>
       )}
       <div className="small mu">
-        Disponível antes da pausa: <b style={{ color: 'var(--tx)' }}>{dinheiro(d.disponivel)}</b>
+        {d.uso ? (
+          <>
+            {video ? 'Reels' : 'Posts'} do plano neste mês: <b style={{ color: 'var(--tx)' }}>{video ? `${d.uso.video} de ${d.uso.reels}` : `${d.uso.post} de ${d.uso.posts}`}</b>
+          </>
+        ) : (
+          <>
+            Disponível antes da pausa: <b style={{ color: 'var(--tx)' }}>{dinheiro(d.disponivel)}</b>
+          </>
+        )}
       </div>
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
         <button type="button" className="btn2" onClick={onFechar}>

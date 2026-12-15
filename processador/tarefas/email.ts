@@ -5,11 +5,12 @@
 import { PAINEL_URL_PADRAO, enviarResend, montarEmail, montarResumo, type DadosResumo } from '../../lib/emails.ts';
 import { diaSp, normalizarConfig, horaDoResumo, notificar, planejarEnvio, semanaIso, type ConfigNotificacoes, type Envio, type Notificacao } from '../../lib/notificacoes.ts';
 import type { Item } from '../../lib/tipos.ts';
-import { agoraIso, db } from '../firestore.ts';
+import { escondeValores } from '../../lib/bancoMarca.ts';
+import { agoraIso, db, marcaAtual } from '../firestore.ts';
 
 const MAX_TENTATIVAS = 3;
-let avisouSemChave = '';
-let resumoFeito = '';
+/** Semana do último resumo, por marca. */
+const resumoFeito = new Map<string, string>();
 
 async function lerConfig(): Promise<ConfigNotificacoes> {
   return normalizarConfig((await db().doc('config/notificacoes').get()).data());
@@ -33,7 +34,7 @@ export async function dadosDaSemana(agora: Date): Promise<DadosResumo> {
     publicados: publicados.length,
     alcance: soma('reach'),
     salvamentos: soma('saved'),
-    custo: custos.docs.reduce((s, d) => s + Number(d.get('custo') ?? 0), 0),
+    custo: escondeValores(db()) ? null : custos.docs.reduce((s, d) => s + Number(d.get('custo') ?? 0), 0),
     agendados: agendados.docs.filter((d) => !d.get('agendadoPara') || String(d.get('agendadoPara')) <= fim).length,
     acoesAuto: acoes.size,
     experimentos: exps.docs.map((d) => `${d.get('variavel')} (${d.get('A')} × ${d.get('B')})`),
@@ -83,19 +84,14 @@ export async function email(agora = new Date()): Promise<string> {
   const chaveApi = process.env.RESEND_API_KEY ?? '';
   const de = process.env.RESEND_FROM || 'postAI <onboarding@resend.dev>';
   const dia = diaSp(agora);
-  if (!chaveApi) {
-    if (avisouSemChave !== dia) {
-      await notificar(db(), { tipo: 'sistema', titulo: 'E-mail não enviado: RESEND_API_KEY ausente', texto: 'As notificações continuam no sino do painel. Para receber por e-mail, configure a chave da Resend no processador.', link: '/configuracoes?aba=email', chave: `sistema_resend_${dia}` }, agora);
-      avisouSemChave = dia;
-    }
-    return 'sem RESEND_API_KEY';
-  }
+  // Assunto de quem administra, não de quem usa o painel: a situação aparece em Admin › Integrações (`saude.ts`).
+  if (!chaveApi) return 'sem RESEND_API_KEY';
   const cfg = await lerConfig();
   const semana = semanaIso(agora);
-  if (resumoFeito !== semana && cfg.eventos.resumo && horaDoResumo(cfg, agora)) {
+  if (resumoFeito.get(marcaAtual()) !== semana && cfg.eventos.resumo && horaDoResumo(cfg, agora)) {
     const { assunto, html, texto } = montarResumo(await dadosDaSemana(agora), process.env.PAINEL_URL || PAINEL_URL_PADRAO);
     await notificar(db(), { tipo: 'resumo', titulo: assunto, texto, link: '/resultados', chave: `resumo_${semana}`, html }, agora);
-    resumoFeito = semana;
+    resumoFeito.set(marcaAtual(), semana);
   }
   const snap = await db().collection('notificacoes').where('email.estado', '==', 'pendente').limit(100).get();
   if (snap.empty) return 'nada a enviar';

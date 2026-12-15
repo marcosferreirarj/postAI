@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { pode } from '@/lib/clientes';
+import { exigirContexto } from '@/lib/contexto';
 import { lerAutonomiaCache, listarComentarios } from '@/lib/dados';
 import type { Comentario } from '@/lib/comentarios';
 import { Cabecalho } from '../ui';
@@ -20,6 +22,8 @@ const FILTRO: Record<Aba, (c: Comentario) => boolean> = {
 };
 
 export default async function PaginaComentarios({ searchParams }: { searchParams: Promise<{ aba?: string }> }) {
+  const { cliente } = await exigirContexto();
+  const piloto = pode(cliente, 'piloto');
   const [{ aba: pedida }, lista, cfg] = await Promise.all([searchParams, listarComentarios(150), lerAutonomiaCache()]);
   const aba: Aba = ABAS.some(([k]) => k === pedida) ? (pedida as Aba) : 'voce';
   const contagem = Object.fromEntries(ABAS.map(([k]) => [k, lista.filter(FILTRO[k]).length])) as Record<Aba, number>;
@@ -29,8 +33,20 @@ export default async function PaginaComentarios({ searchParams }: { searchParams
         titulo="Comentários"
         sub={
           <>
-            Lidos no Instagram a cada 15 minutos. Respostas automáticas: <b>{cfg.respostas.modo === 'auto' ? 'ligadas' : cfg.respostas.modo === 'sugerir' ? 'só sugestão' : 'desligadas'}</b> (
-            <Link href="/piloto">Piloto automático</Link>).
+            Lidos no Instagram a cada 15 minutos.
+            {pode(cliente, 'conversas') && (
+              <>
+                {' '}
+                <Link href="/conversas?aba=regras">Comentário vira mensagem no Direct</Link>
+              </>
+            )}
+            {piloto && (
+              <>
+                {' '}
+                Respostas automáticas: <b>{cfg.respostas.modo === 'auto' ? 'ligadas' : cfg.respostas.modo === 'sugerir' ? 'só sugestão' : 'desligadas'}</b> (
+                <Link href="/piloto">Piloto automático</Link>).
+              </>
+            )}
           </>
         }
       />

@@ -1,6 +1,7 @@
 /** Tutorial em tela: ligar o TikTok (rascunho), com a situação de cada etapa lida do servidor. */
 
 import Link from 'next/link';
+import { exigirContexto } from '@/lib/contexto';
 import { lerPerfil } from '@/lib/dados';
 import { ESCOPOS_TIKTOK } from '@/lib/tiktok';
 import { credenciaisTiktok, urlRetornoTiktok } from '@/lib/tiktokPainel';
@@ -12,6 +13,7 @@ const PRODUCAO = 'https://usepostai.vercel.app/configuracoes/tiktok';
 const PORTAL = 'https://developers.tiktok.com/apps';
 
 export default async function TutorialTiktok() {
+  await exigirContexto('tiktok');
   const [perfil, retorno] = await Promise.all([lerPerfil(), urlRetornoTiktok()]);
   const chaves = (await credenciaisTiktok()) !== null;
   const conectado = !!perfil.tkRefreshCifrado;

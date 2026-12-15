@@ -5,6 +5,8 @@
  * dia e horário silencioso.
  */
 import type { Firestore } from 'firebase-admin/firestore';
+import { escondeValores } from './bancoMarca.ts';
+import { semValores } from './clientes.ts';
 
 export type TipoNotificacao = 'resumo' | 'orcamento' | 'esperando' | 'erro' | 'auto' | 'sistema';
 export type EventoEmail = 'resumo' | 'orcamento' | 'esperando' | 'erro';
@@ -61,11 +63,13 @@ export async function notificar(
   n: { tipo: TipoNotificacao; titulo: string; texto?: string; link?: string | null; chave: string; html?: string },
   agora = new Date(),
 ): Promise<boolean> {
+  // Cliente do SaaS não vê quanto a IA custa.
+  const limpo = (t: string) => (escondeValores(db) ? semValores(t) : t);
   try {
     await db.collection('notificacoes').doc(chaveSegura(n.chave)).create({
       tipo: n.tipo,
-      titulo: n.titulo.slice(0, 200),
-      texto: (n.texto ?? '').slice(0, 2000),
+      titulo: limpo(n.titulo).slice(0, 200),
+      texto: limpo(n.texto ?? '').slice(0, 2000),
       link: n.link ?? null,
       lida: false,
       criadaEm: agora.toISOString(),

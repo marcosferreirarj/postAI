@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import type { ItemTela } from '../aprovacoes/Aprovacoes';
 import { Modal } from '../Modal';
+import { SoCusto } from '../Plano';
 import { Cabecalho, ChipStatus, FMT, Icone, dinheiro, nf, titulo } from '../ui';
 
 const FILTROS = [
@@ -99,9 +100,11 @@ export function Biblioteca({ itens, children }: { itens: ItemTela[]; children: R
                     <th scope="col" className="num" style={{ width: '9%' }}>
                       Nota
                     </th>
-                    <th scope="col" className="num" style={{ width: '10%' }}>
-                      Custo
-                    </th>
+                    <SoCusto>
+                      <th scope="col" className="num" style={{ width: '10%' }}>
+                        Custo
+                      </th>
+                    </SoCusto>
                     <th scope="col" className="num" style={{ width: '13%' }}>
                       Criado
                     </th>
@@ -119,7 +122,9 @@ export function Biblioteca({ itens, children }: { itens: ItemTela[]; children: R
                           <ChipStatus i={i} />
                         </td>
                         <td className="num">{nf(i.nota)}</td>
-                        <td className="num">{i.custo ? dinheiro(i.custo) : '—'}</td>
+                        <SoCusto>
+                          <td className="num">{i.custo ? dinheiro(i.custo) : '—'}</td>
+                        </SoCusto>
                         <td className="num">{criado(i.criadoEm)}</td>
                       </tr>
                     ))

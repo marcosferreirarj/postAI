@@ -23,6 +23,8 @@ export interface Comentario {
     acaoAutoId: string | null;
     erro?: string | null;
   } | null;
+  /** Mensagem no Direct por causa de uma regra "comente QUERO" (lib/regrasDm.ts). `enviando`: tenta de novo na próxima rodada. */
+  dm?: { regra: string; texto: string; link: boolean; estado: 'enviando' | 'enviada' | 'erro'; erro: string | null };
   oculto: boolean;
   classificadoEm?: string;
   respondidoEm?: string;

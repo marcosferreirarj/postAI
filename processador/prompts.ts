@@ -125,9 +125,9 @@ const FORMATO: Record<Formato, (i: Base, k: Kit) => string> = {
 /** Molde fixo da narração: todo Reel tem as mesmas batidas, na mesma ordem. */
 export const BATIDAS = 'gancho (1 frase que prende nos 2 primeiros segundos) → 3 pontos (1 frase cada, do mais útil ao menos) → fechamento (1 frase)';
 
-/** Regras de cena de todo clipe: a legenda queimada ocupa o terço de baixo, e o assunto precisa estar dentro da cena. */
+/** Regras de cena de todo clipe: o assunto fica acima da legenda queimada, sem pedir área livre (o Omni desenha uma faixa vazia e desfocada). */
 const CENA_REEL =
-  'uma tomada com tempo marcado para cada frase da narração, mostrando o que é dito naquele momento; o assunto aparece como objeto ou lugar em 3D, com volume, dentro do cenário, na altura do peito ou do rosto, e se transforma a cada tomada. Nunca um painel, cartão, tela ou imagem chapada flutuando, mesmo que o contexto do dono descreva um fundo ou um mapa plano. O terço de baixo do quadro fica livre, porque a legenda entra ali; só som ambiente, sem fala, locução nem música com voz; nada escrito em cena (sem números, letras, placas ou indicadores) e nenhum código de cor no prompt';
+  'uma tomada com tempo marcado para cada frase da narração, mostrando o que é dito naquele momento; o assunto aparece como objeto ou lugar em 3D, com volume, dentro do cenário, na altura do peito ou do rosto, e se transforma a cada tomada. Nunca um painel, cartão, tela ou imagem chapada flutuando, mesmo que o contexto do dono descreva um fundo ou um mapa plano. As mãos e o assunto ficam acima da cintura, e o corpo do personagem e o cenário continuam nítidos até a borda de baixo do quadro: nunca peça área vazia, desfocada ou reservada para legenda; só som ambiente, sem fala, locução nem música com voz; nada escrito em cena (sem números, letras, placas ou indicadores) e nenhum código de cor no prompt';
 
 function reel(i: Base, k: Kit) {
   const s = i.duracaoAlvo ?? 20;
@@ -431,7 +431,7 @@ export function promptOmni(promptVideo: string, m: Marca & Partial<Pick<Perfil, 
       m.estiloVideo?.trim() && `Fixed look of every video of this brand (character, set, light, camera; may be in Portuguese): ${m.estiloVideo.trim()}`,
       `Use the brand colors in wardrobe, props and set: ${coresCena(m)}.`,
       'Any globe, map, place or object that illustrates the topic is a real three-dimensional element inside the scene, with volume, lit by the same light, at chest or face height. It reacts to the hands of whoever is on screen and keeps moving and transforming during the whole clip. Never a flat floating panel, card, screen, picture-in-picture or still image.',
-      'Keep the lower third of the frame free of maps, graphics and key objects: captions are added there later. No labels, numbers or codes anywhere.',
+      'Full-bleed framing: whoever is on screen is seen from the thighs up, hands and objects stay above the waist, and the body, clothes and set continue, sharp and detailed, all the way down to the bottom edge of the frame. Never an empty strip, blurred band, bar or split. No labels, numbers or codes anywhere.',
       // O áudio do clipe não entra no Reel (argsReel); aqui é para a boca não se mexer fora da narração.
       'Audio: ambient sound only. Nobody speaks, whispers or sings at any moment, including the last seconds: mouths stay closed, no dialogue, no voice-over, no vocals. The narration is added later in editing.',
       promptVideo,

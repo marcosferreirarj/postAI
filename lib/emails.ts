@@ -41,7 +41,8 @@ export interface DadosResumo {
   publicados: number;
   alcance: number;
   salvamentos: number;
-  custo: number;
+  /** `null` = cliente do SaaS: o resumo sai sem as linhas de custo. */
+  custo: number | null;
   agendados: number;
   acoesAuto: number;
   experimentos: string[];
@@ -49,15 +50,18 @@ export interface DadosResumo {
 
 /** Resumo semanal: publicados, alcance, salvamentos, custo e custo por resultado, o que vem na semana. */
 export function montarResumo(d: DadosResumo, painelUrl: string): { assunto: string; html: string; texto: string } {
-  const porMil = d.alcance > 0 ? reais((d.custo / d.alcance) * 1000) : '—';
-  const porSalvo = d.salvamentos > 0 ? reais(d.custo / d.salvamentos) : '—';
+  const { custo } = d;
   const linhas: [string, string][] = [
     ['Publicados', String(d.publicados)],
     ['Contas alcançadas', d.alcance.toLocaleString('pt-BR')],
     ['Salvamentos', d.salvamentos.toLocaleString('pt-BR')],
-    ['Custo de IA da semana', reais(d.custo)],
-    ['Custo por mil alcançados', porMil],
-    ['Custo por salvamento', porSalvo],
+    ...(custo === null
+      ? []
+      : ([
+          ['Custo de IA da semana', reais(custo)],
+          ['Custo por mil alcançados', d.alcance > 0 ? reais((custo / d.alcance) * 1000) : '—'],
+          ['Custo por salvamento', d.salvamentos > 0 ? reais(custo / d.salvamentos) : '—'],
+        ] as [string, string][])),
     ['Agendados para a próxima semana', String(d.agendados)],
     ['Ações automáticas', String(d.acoesAuto)],
     ...(d.experimentos.length ? [['Experimentos em andamento', d.experimentos.join(', ')] as [string, string]] : []),

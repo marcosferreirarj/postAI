@@ -1,8 +1,10 @@
+import { exigirContexto } from '@/lib/contexto';
 import { lerAutonomiaCache, lerOrcamentoCache, listarAcoesAuto, listarItens } from '@/lib/dados';
 import { Cabecalho } from '../ui';
 import { Piloto } from './Piloto';
 
 export default async function PaginaPiloto() {
+  await exigirContexto('piloto');
   const [cfg, acoes, itens, orc] = await Promise.all([lerAutonomiaCache(), listarAcoesAuto(30), listarItens(100), lerOrcamentoCache()]);
   // Calibragem: notas dos 30 itens mais recentes que passaram pela rubrica.
   const notas = itens

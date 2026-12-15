@@ -8,6 +8,7 @@ import type { Ferias as ConfigFerias } from '@/lib/ferias';
 import type { Item } from '@/lib/tipos';
 import { ativarFerias, aprovarFerias, encerrarFerias, preverFerias, type PedidoFerias, type Previsao } from '../acoesFerias';
 import { avisar } from '../Avisos';
+import { SoCusto, usePlano } from '../Plano';
 import { ChipFormato, ChipStatus, dinheiro, fdata } from '../ui';
 
 const mesBr = (c: string) => new Date(`${c}-15T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
@@ -88,6 +89,7 @@ function Ativas({ f, itens }: { f: ConfigFerias; itens: Item[] }) {
 
 export function Ferias({ ativa, itens, hoje, avisoComentarios }: { ativa: ConfigFerias | null; itens: Item[]; hoje: string; avisoComentarios: boolean }) {
   const [p, setP] = useState<PedidoFerias>({ inicio: hoje, fim: hoje, posts: 4, videos: 2, modo: 'A', notaMinima: 8 });
+  const { tem } = usePlano();
   const [prev, setPrev] = useState<Previsao | null>(null);
   const [pendente, iniciar] = useTransition();
   if (ativa?.ativo) return <Ativas f={ativa} itens={itens} />;
@@ -149,7 +151,7 @@ export function Ferias({ ativa, itens, hoje, avisoComentarios }: { ativa: Config
             })
           }
         >
-          Prever custo
+          {tem('custos') ? 'Prever custo' : 'Conferir se cabe'}
         </button>
         <button type="button" className="btn" disabled={pendente || !prev || prev.naoCabem.length > 0} onClick={() => iniciar(async () => void avisar(await ativarFerias(p)))}>
           Ativar férias
@@ -161,8 +163,10 @@ export function Ferias({ ativa, itens, hoje, avisoComentarios }: { ativa: Config
             <thead>
               <tr>
                 <th scope="col">Mês</th>
-                <th scope="col" className="num">Já comprometido</th>
-                <th scope="col" className="num">Previsão das férias</th>
+                <SoCusto>
+                  <th scope="col" className="num">Já comprometido</th>
+                  <th scope="col" className="num">Previsão das férias</th>
+                </SoCusto>
                 <th scope="col">Cabe?</th>
               </tr>
             </thead>
@@ -174,9 +178,11 @@ export function Ferias({ ativa, itens, hoje, avisoComentarios }: { ativa: Config
                     <th scope="row" style={{ fontWeight: 500 }}>
                       {mesBr(c)}
                     </th>
-                    <td className="num">{dinheiro(prev.comprometido[c] ?? 0)}</td>
-                    <td className="num">{dinheiro(prev.porMes[c]!)}</td>
-                    <td>{prev.naoCabem.includes(c) ? <span className="chip c-bad">Não cabe (limite {dinheiro(prev.limite)})</span> : <span className="chip c-ok">Cabe</span>}</td>
+                    <SoCusto>
+                      <td className="num">{dinheiro(prev.comprometido[c] ?? 0)}</td>
+                      <td className="num">{dinheiro(prev.porMes[c]!)}</td>
+                    </SoCusto>
+                    <td>{prev.naoCabem.includes(c) ? <span className="chip c-bad">Não cabe<SoCusto> (limite {dinheiro(prev.limite)})</SoCusto></span> : <span className="chip c-ok">Cabe</span>}</td>
                   </tr>
                 ))}
             </tbody>

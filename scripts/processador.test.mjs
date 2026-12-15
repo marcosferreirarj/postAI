@@ -96,12 +96,15 @@ test('pedidos de imagem e vídeo não levam código de cor: o modelo escrevia "#
 test('clipe do Omni: gráficos acima da legenda, em 3D e tocados pelo personagem, nunca painel chapado', () => {
   for (const m of [MARCA, { ...MARCA, estiloVideo: 'apresentador de barba' }]) {
     const o = promptOmni('X', m);
-    assert.match(o, /lower third of the frame/);
+    // Pedir área livre para a legenda fez o Omni desenhar uma faixa vazia e desfocada no pé do Reel #15.
+    assert.match(o, /down to the bottom edge of the frame/);
+    assert.doesNotMatch(o, /lower third|captions/);
     assert.match(o, /Never a flat floating panel/);
     const r = promptRoteiro({ tema: 't', formato: 'reel_omni' }, m, []);
     assert.match(r, /uma tomada com tempo marcado para cada frase da narração/);
     assert.match(r, /Nunca um painel, cartão, tela ou imagem chapada/);
-    assert.match(r, /terço de baixo do quadro fica livre/);
+    assert.match(r, /nítidos até a borda de baixo do quadro/);
+    assert.doesNotMatch(r, /fica livre/);
   }
 });
 

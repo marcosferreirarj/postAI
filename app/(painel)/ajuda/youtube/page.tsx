@@ -1,6 +1,7 @@
 /** Tutorial em tela: ligar o YouTube Shorts, com a situação de cada etapa lida do servidor. */
 
 import Link from 'next/link';
+import { exigirContexto } from '@/lib/contexto';
 import { lerPerfil } from '@/lib/dados';
 import { credenciaisYoutube, urlRetornoYoutube } from '@/lib/youtubePainel';
 import { conectarYoutube } from '../../acoes';
@@ -14,6 +15,7 @@ const CONSOLE = 'https://console.cloud.google.com/auth/overview?project=kinamidi
 const CREDENCIAIS = 'https://console.cloud.google.com/apis/credentials?project=kinamidia1';
 
 export default async function TutorialYoutube() {
+  await exigirContexto('youtube');
   const [perfil, retorno] = await Promise.all([lerPerfil(), urlRetornoYoutube()]);
   const chaves = (await credenciaisYoutube()) !== null;
   const conectado = !!perfil.ytRefreshCifrado;

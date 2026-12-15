@@ -4,7 +4,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { cifrar } from '@/lib/cripto';
 import { salvarPerfil } from '@/lib/dados';
-import { exigirSessao } from '@/lib/firebase/sessao';
+import { exigirAcao } from '@/lib/contexto';
 import { meuUsuario, trocarCodigo } from '@/lib/tiktok';
 import { COOKIE_ESTADO_TK, credenciaisTiktok, urlRetornoTiktok } from '@/lib/tiktokPainel';
 
@@ -13,7 +13,7 @@ function voltar(erro: string): never {
 }
 
 export default async function RetornoTiktok({ searchParams }: { searchParams: Promise<{ code?: string; state?: string; error?: string; error_description?: string }> }) {
-  await exigirSessao();
+  await exigirAcao('tiktok');
   const { code, state, error, error_description } = await searchParams;
   if (error) voltar(`O TikTok não autorizou: ${error_description || error}`);
   const esperado = (await cookies()).get(COOKIE_ESTADO_TK)?.value;

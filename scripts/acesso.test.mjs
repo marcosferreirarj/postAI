@@ -1,19 +1,18 @@
 // node --test scripts/ — regras de acesso do painel.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { listaPermitida, podeEntrar } from '../lib/acesso.ts';
+import { listaPermitida, loginDeAdmin, loginValido } from '../lib/acesso.ts';
 
-const google = (email, verificado = true) => ({ email, email_verified: verificado, firebase: { sign_in_provider: 'google.com' } });
-const lista = listaPermitida(' Eu@Gmail.com , ');
+const claims = (provedor, verificado = true, email = 'eu@gmail.com') => ({ email, email_verified: verificado, firebase: { sign_in_provider: provedor } });
 
-test('allowlist', () => {
-  assert.deepEqual(lista, ['eu@gmail.com']);
-  assert.ok(podeEntrar(google('EU@gmail.com'), lista));
-  assert.ok(!podeEntrar(google('outro@gmail.com'), lista));
-  assert.ok(!podeEntrar(google('eu@gmail.com', false), lista));
-  assert.ok(!podeEntrar({ ...google('eu@gmail.com'), firebase: { sign_in_provider: 'password' } }, lista));
-  assert.ok(!podeEntrar(null, lista));
-  assert.ok(!podeEntrar(google('eu@gmail.com'), listaPermitida(undefined)));
+test('login: Google ou senha, sempre com e-mail confirmado; admin só com Google', () => {
+  assert.deepEqual(listaPermitida(' Eu@Gmail.com , '), ['eu@gmail.com']);
+  assert.ok(loginValido(claims('google.com')));
+  assert.ok(loginValido(claims('password')));
+  for (const ruim of [null, claims('google.com', false), claims('password', false), claims('anonymous'), claims('password', true, ''), {}]) assert.ok(!loginValido(ruim));
+  assert.ok(loginDeAdmin(claims('google.com')));
+  assert.ok(!loginDeAdmin(claims('password')), 'senha nunca abre /admin');
+  assert.ok(!loginDeAdmin(claims('google.com', false)));
 });
 
 test('bypassLocalValido: só no next dev, com o segredo exato (≥ 32)', async () => {

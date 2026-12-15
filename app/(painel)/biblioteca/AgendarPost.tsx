@@ -11,6 +11,7 @@ import { MAX_TIKTOK_S } from '@/lib/tiktok';
 import { MAX_SHORT_S, MAX_TITULO } from '@/lib/youtube';
 import { agendarPost, melhorarLegenda, prepararEnvio } from '../acoes';
 import { avisar } from '../Avisos';
+import { SoCusto, usePlano } from '../Plano';
 import { Icone, PublicarEm, deCampoData, dinheiro } from '../ui';
 
 const NOMES: Record<FormatoAgendador, string> = { imagem: '1 foto', carrossel: 'Carrossel', reel_hibrido: 'Reel' };
@@ -64,6 +65,7 @@ export function AgendarPost() {
   const [capaIa, setCapaIa] = useState(false);
   const [tituloCapa, setTituloCapa] = useState('');
   const [aviso, setAviso] = useState<{ tipo: 'erro' | 'ok'; texto: string } | null>(null);
+  const { tem } = usePlano();
   const [etapa, setEtapa] = useState('');
   const [pendente, iniciar] = useTransition();
   const video = formato === 'reel_hibrido';
@@ -223,7 +225,7 @@ export function AgendarPost() {
       {video && (
         <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <input type="checkbox" checked={capaIa} onChange={(e) => setCapaIa(e.target.checked)} />
-          Capa personalizada com IA · ≈ {dinheiro(ESTIMATIVA_CAPA)}
+          Capa personalizada com IA<SoCusto> · ≈ {dinheiro(ESTIMATIVA_CAPA)}</SoCusto>
         </label>
       )}
       {video && capaIa && (
@@ -236,7 +238,7 @@ export function AgendarPost() {
           </span>
           <input type="text" value={tituloCapa} onChange={(e) => setTituloCapa(e.target.value)} maxLength={MAX_TEXTO_CAPA} placeholder={noYoutube ? 'Vazio usa o título do YouTube' : 'Vazio usa a primeira linha da legenda'} />
           <span className="mu" style={{ fontWeight: 400 }}>
-            A IA gera a capa a partir do vídeo e da legenda; ela vale para o Reel e para a thumbnail do Short.
+            A IA gera a capa a partir do vídeo e da legenda; ela vale para o Reel{tem('youtube') && ' e para a thumbnail do Short'}.
           </span>
         </label>
       )}
@@ -252,7 +254,7 @@ export function AgendarPost() {
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button type="button" className="btn2 sm" onClick={melhorar} disabled={pendente || !legenda.trim()} style={{ alignSelf: 'flex-start' }}>
           <Icone n="spark" s={15} />
-          Melhorar com IA · R$ 0,01
+          Melhorar com IA<SoCusto> · R$ 0,01</SoCusto>
         </button>
         {anterior !== null && (
           <button type="button" className="btn2 sm" onClick={() => (setLegenda(anterior), setAnterior(null))} disabled={pendente}>

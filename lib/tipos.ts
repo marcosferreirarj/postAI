@@ -164,6 +164,10 @@ export interface Item {
   /** Briefing do tema + contexto só desta geração. */
   briefing?: string;
   comentarioRefazer: string;
+  /** Refações já pedidas (só nos clientes com limite do plano). */
+  refacoes?: number;
+  /** Mês (`AAAA-MM`) em que o item ocupou vaga do plano; `null` = vaga devolvida. */
+  vagaMes?: string | null;
   reescritas: number;
   nota: number | null;
   arquivos: Arquivo[];

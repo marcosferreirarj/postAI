@@ -170,3 +170,29 @@ test('vigia: processador sem sinal há 15 min → 1 e-mail com a chave da parada
   assert.deepEqual(JSON.parse(envio.init.body).to, ['dono@exemplo.com']);
   assert.equal(await vigiarProcessador({ ...env() }, Date.now()), 'sem RESEND_API_KEY');
 });
+
+test('GET /w: leva ao WhatsApp e conta gente uma vez; robô e repetição não contam', async () => {
+  const chamadas = [];
+  globalThis.fetch = async (url, init) => {
+    chamadas.push({ url: String(url), init });
+    if (String(url).includes('oauth2')) return Response.json({ access_token: 'tok', expires_in: 3600 });
+    if (String(url).endsWith('links/padaria')) return Response.json({ fields: { marca: { stringValue: 'padaria-x1' }, telefone: { stringValue: '5521999998888' }, mensagem: { stringValue: 'Oi & tudo?' } } });
+    if (String(url).includes('/links/')) return new Response(null, { status: 404 });
+    return Response.json({});
+  };
+  const espera = [];
+  const ctx = { waitUntil: (p) => espera.push(p) };
+  const ir = (caminho, ua = 'Mozilla/5.0 Instagram 300', ip = '1.1.1.1') => worker.fetch(req(caminho, { headers: { 'user-agent': ua, 'cf-connecting-ip': ip } }), env(), ctx);
+  const r = await ir('/w/padaria');
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get('location'), 'https://wa.me/5521999998888?text=Oi%20%26%20tudo%3F');
+  await ir('/w/padaria');
+  await ir('/w/padaria', 'facebookexternalhit/1.1', '2.2.2.2');
+  assert.equal((await ir('/w/padaria/57', undefined, '3.3.3.3')).status, 302);
+  await Promise.all(espera);
+  const somas = chamadas.filter((c) => c.url.endsWith(':commit')).map((c) => JSON.parse(c.init.body).writes[0]);
+  assert.equal(somas.length, 2);
+  assert.match(somas[0].update.name, /marcas\/padaria-x1\/cliquesLink\/\d{4}-\d{2}-\d{2}$/);
+  assert.deepEqual(somas.map((s) => s.updateTransforms.map((t) => t.fieldPath)), [['total', 'bio'], ['total', 'p57']]);
+  for (const ruim of ['/w/nao-existe', '/w/A', '/w/padaria/x', '/w/padaria/1/2', '/w/..%2Fx']) assert.equal((await ir(ruim)).status, 404, ruim);
+});

@@ -1,17 +1,28 @@
 /** Cópia diária do Firestore em JSON → R2 `backup/<AAAA-MM-DD>.json` (a regra do bucket apaga em 14 dias). */
-import { agoraIso, db } from '../firestore.ts';
+import { agoraIso, comDono, comMarca, db, dbGlobal } from '../firestore.ts';
 import { enviarArquivo } from '../midia.ts';
 
 const COLECOES = ['config', 'sistema', 'catalogoModelos', 'temas', 'agendas', 'itens', 'custos', 'custosMes', 'aprovacoes', 'insights', 'insightsConta', 'ideias', 'prints', 'logs', 'despachos', 'acoesAuto', 'comentarios', 'experimentos', 'lotes'];
 
+/** Cadastro do SaaS, só na raiz. */
+const COLECOES_SAAS = ['admins', 'clientes', 'usuarios', 'marcas', 'saas', 'links', 'perfisIg', 'auditoria'];
+/** Cópia de cada marca: o mesmo da raiz, menos o que é do sistema. */
+const COLECOES_MARCA = [...COLECOES.filter((c) => c !== 'catalogoModelos' && c !== 'lotes'), 'usoMes', 'cliquesLink', 'anuncios'];
+
 export async function backup(): Promise<string> {
+  const g = dbGlobal();
   const dados: Record<string, unknown[]> = {};
-  for (const c of COLECOES) dados[c] = (await db().collection(c).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  const copiar = async (c: string) => void (dados[c] = (await g.collection(c).get()).docs.map((d) => ({ id: d.id, ...d.data() })));
+  for (const c of [...COLECOES, ...COLECOES_SAAS]) await copiar(c);
+  // Todas as marcas, também as bloqueadas: os dados ficam.
+  const marcas = (dados.marcas as { id: string }[]).map((m) => m.id);
+  for (const m of marcas) for (const c of COLECOES_MARCA) await copiar(`marcas/${m}/${c}`);
   const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
   const corpo = Buffer.from(JSON.stringify({ geradoEm: agoraIso(), colecoes: dados }));
   await enviarArquivo(`backup/${dia}.json`, corpo, 'application/json');
-  const limpas = await limparAntigas();
-  return `backup/${dia}.json (${corpo.length} bytes; ${COLECOES.map((c) => `${c} ${dados[c]!.length}`).join(', ')}); ${limpas} notificação(ões)/e-mail(s) antigos apagados`;
+  let limpas = await comDono(() => limparAntigas());
+  for (const id of marcas) limpas += await comMarca({ id, limites: null }, () => limparAntigas());
+  return `backup/${dia}.json (${corpo.length} bytes; ${COLECOES.map((c) => `${c} ${dados[c]!.length}`).join(', ')}; ${marcas.length} marca(s) de clientes); ${limpas} notificação(ões)/e-mail(s) antigos apagados`;
 }
 
 /** Apaga notificações lidas e travas de e-mail com mais de 30 dias. */

@@ -1,5 +1,7 @@
 # postAI: plano de implementação de marketing pago e gestão de redes
 
+> Substituído em 13/12/2026 por `docs/plano-saas.md`. Fica como lista de ideias; o destino de cada item está na seção 10 do plano novo.
+
 Dec 12, 2026 · @Someone
 
 ## Visão geral

@@ -5,19 +5,25 @@
 // Só tipos: este módulo também roda fora do Next (testes), onde lib/ não enxerga o firebase-admin.
 import type { Firestore } from 'firebase-admin/firestore';
 import { ESTIMATIVA_RENARRAR, MES_VAZIO, baixar, competencia, estimativaItem, reservar, type MesDeCusto } from './orcamento.ts';
-import type { Formato, Letra, Versao } from './tipos.ts';
+import { escondeValores, limitesDe } from './bancoMarca.ts';
+import { semValores } from './clientes.ts';
+import { ocuparVaga } from './limites.ts';
+import type { Fila, Formato, Letra, Versao } from './tipos.ts';
 
 type R = { ok: true } | { ok: false; erro: string };
 
 const refMes = (db: Firestore) => db.doc(`custosMes/${competencia(new Date())}`);
 const mesDe = (d: { data(): unknown }): MesDeCusto => ({ ...MES_VAZIO, ...(d.data() as Partial<MesDeCusto> | undefined) });
 
+/** Motivo da recusa; o cliente do SaaS não vê os valores da IA. */
+const semOrcamento = (db: Firestore, texto: string) => (escondeValores(db) ? semValores(texto, 'O limite de uso da IA deste mês foi atingido. Volta na virada do mês.') : texto);
+
 /** Reserva `valor` no mês; recusa se passar de 95% do teto. */
 export async function reservarAvulso(db: Firestore, valor: number, teto: number, sublimite: number | null = null): Promise<R> {
   return db.runTransaction(async (t) => {
     const ref = refMes(db);
     const r = reservar(mesDe(await t.get(ref)), valor, teto, sublimite);
-    if (!r.ok) return { ok: false as const, erro: `Sem orçamento no mês: ${r.motivo}` };
+    if (!r.ok) return { ok: false as const, erro: semOrcamento(db, `Sem orçamento no mês: ${r.motivo}`) };
     t.set(ref, { reservado: r.mes.reservado }, { merge: true });
     return { ok: true as const };
   });
@@ -71,9 +77,12 @@ export async function tentarDeNovo(db: Firestore, codigo: number, teto: number, 
     if (gerando) {
       const estimativa = estimativaItem({ formato: d.get('formato') as Formato, capaIa: d.get('capaIa') === true });
       const r = reservar(mesDe(m), estimativa, teto, sublimite);
-      if (!r.ok) return { ok: false as const, erro: `Sem orçamento para tentar de novo: ${r.motivo}` };
+      if (!r.ok) return { ok: false as const, erro: semOrcamento(db, `Sem orçamento para tentar de novo: ${r.motivo}`) };
+      const vaga = limitesDe(db) && !d.get('vagaMes') ? await ocuparVaga(db, t, d.get('fila') as Fila) : null;
+      if (vaga && !vaga.ok) return { ok: false as const, erro: vaga.erro };
       t.set(mesRef, { reservado: r.mes.reservado }, { merge: true });
-      reserva = { reservaRestante: Number(d.get('reservaRestante') ?? 0) + estimativa };
+      vaga?.gravar();
+      reserva = { ...vaga?.campos, reservaRestante: Number(d.get('reservaRestante') ?? 0) + estimativa };
     }
     // Tentar de novo é decisão humana: libera outros pedidos ao Omni.
     t.update(ref, {
@@ -106,7 +115,7 @@ export async function escolherVersao(db: Firestore, codigo: number, letra: Letra
       return { ok: true as const, renarrar: false };
     }
     const r = reservar(mesDe(m), ESTIMATIVA_RENARRAR, teto, sublimite);
-    if (!r.ok) return { ok: false as const, erro: `Sem orçamento para narrar a versão ${letra}: ${r.motivo}` };
+    if (!r.ok) return { ok: false as const, erro: semOrcamento(db, `Sem orçamento para narrar a versão ${letra}: ${r.motivo}`) };
     t.set(mesRef, { reservado: r.mes.reservado }, { merge: true });
     t.update(ref, { ...base, status: 'GERANDO', etapa: 'tts', renarrar: true, tentativas: 0, erro: null, reservaRestante: Number(d.get('reservaRestante') ?? 0) + ESTIMATIVA_RENARRAR });
     return { ok: true as const, renarrar: true };

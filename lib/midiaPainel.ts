@@ -2,6 +2,7 @@
 import 'server-only';
 
 import { urlAssinada, urlEnvio } from '@/lib/assinatura';
+import { chaveFixa } from '@/lib/bancoMarca';
 import { LOGO_CHAVE } from '@/lib/perfil';
 
 export async function linkPrevia(chave: string): Promise<string | null> {
@@ -9,8 +10,8 @@ export async function linkPrevia(chave: string): Promise<string | null> {
   return base && segredo ? urlAssinada(base.replace(/\/+$/, ''), segredo, chave, 3600) : null;
 }
 
-/** Grava a logo em `marca/logo`. */
-export const enviarLogo = (bytes: ArrayBuffer, mime: string) => enviarAoR2(LOGO_CHAVE, bytes, mime);
+/** Grava a logo da marca. */
+export const enviarLogo = (marca: string, bytes: ArrayBuffer, mime: string) => enviarAoR2(chaveFixa(marca, LOGO_CHAVE), bytes, mime);
 
 /** PUT /arquivos com Bearer, como o processador (logo, prints do sistema). */
 export async function enviarAoR2(chave: string, bytes: ArrayBuffer, mime: string): Promise<void> {

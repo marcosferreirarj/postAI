@@ -6,12 +6,15 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { juntarHashtags, MAX_LEGENDA_IG, separarHashtags } from '@/lib/hashtags';
 import { MAX_REESCRITAS, NOTA_MINIMA } from '@/lib/pipeline';
-import { FORMATOS, type Formato, type Item } from '@/lib/tipos';
+import type { Formato, Item } from '@/lib/tipos';
 import { aprovar, excluirItem, melhorarLegenda, refazer, salvarLegenda, tentarItemDeNovo, voltarParaFila } from '../acoes';
+import { gerarLinkAprovacao } from '../acoesConta';
 import { desfazerAcao, escolherVersao } from '../acoesPiloto';
 import { avisar, toast } from '../Avisos';
 import { BotaoGerar } from '../Casca';
 import { EscolherData } from '../EscolherData';
+import { SoCusto, usePlano } from '../Plano';
+import { Previa } from '../Previa';
 import { Cabecalho, ChipCusto, ChipFormato, ChipNota, ChipStatus, FMT, Icone, Miniatura, deCampoData, dinheiro, fhora, nf, situacao, titulo, type Grupo } from '../ui';
 
 export type ItemTela = Item & { midias: { url: string; video: boolean }[]; custo: number };
@@ -27,6 +30,7 @@ const MOTIVOS = ['Gancho fraco', 'Imagem não combina', 'Legenda longa', 'Fora d
 const grupoFiltro = (g: Grupo): Grupo => (g === 'gerando' ? 'pendente' : g);
 
 export function Aprovacoes({ itens, inicial }: { itens: ItemTela[]; inicial: number | null }) {
+  const { formatos } = usePlano();
   const doInicial = itens.find((i) => i.codigo === inicial);
   const [filtro, setFiltro] = useState<Grupo>(doInicial ? grupoFiltro(situacao(doInicial).grupo) : 'pendente');
   const [ffmt, setFfmt] = useState<Formato | 'todos'>('todos');
@@ -84,7 +88,7 @@ export function Aprovacoes({ itens, inicial }: { itens: ItemTela[]; inicial: num
           Formato
           <select value={ffmt} onChange={(e) => setFfmt(e.target.value as Formato | 'todos')} style={{ width: 'auto', height: 36 }}>
             <option value="todos">Todos</option>
-            {FORMATOS.map((f) => (
+            {formatos.map((f) => (
               <option key={f} value={f}>
                 {FMT[f].n}
               </option>
@@ -155,44 +159,6 @@ function ChipTiktok({ i }: { i: Pick<Item, 'tkEstado' | 'tkErro'> }) {
   );
 }
 
-function Previa({ it }: { it: ItemTela }) {
-  const s = situacao(it);
-  const imagens = it.midias.filter((m) => !m.video);
-  const video = it.midias.find((m) => m.video);
-  if (video) return <video src={video.url} controls playsInline preload="metadata" aria-label={`Vídeo do item ${it.codigo}`} />;
-  if (imagens.length > 1)
-    return (
-      <>
-        <div className="slides">
-          {imagens.map((m, k) => (
-            // eslint-disable-next-line @next/next/no-img-element -- link assinado do R2
-            <img key={m.url} src={m.url} alt={k === 0 && it.textoAlt ? it.textoAlt : `Lâmina ${k + 1}`} />
-          ))}
-        </div>
-        <span style={{ position: 'absolute', right: 10, top: 10 }} className="chip c-mu">
-          {imagens.length} lâminas · deslize
-        </span>
-      </>
-    );
-  // eslint-disable-next-line @next/next/no-img-element -- link assinado do R2
-  if (imagens[0]) return <img src={imagens[0].url} alt={it.textoAlt || `Prévia de ${titulo(it)}`} style={{ objectFit: 'contain' }} />;
-  return (
-    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, color: '#fff', padding: 20, textAlign: 'center' }}>
-      {s.gerando ? (
-        <>
-          <span className="spin" style={{ width: 28, height: 28, borderRadius: 14 }} />
-          <b>{s.rotulo}…</b>
-        </>
-      ) : (
-        <>
-          <b style={{ fontSize: 17 }}>{titulo(it)}</b>
-          <span style={{ opacity: 0.7, fontSize: 13 }}>Prévia {FMT[it.formato].n}</span>
-        </>
-      )}
-    </div>
-  );
-}
-
 function Detalhe({ it, aoDecidir }: { it: ItemTela; aoDecidir: () => void }) {
   const s = situacao(it);
   const pend = it.status === 'PENDENTE_APROVACAO';
@@ -222,6 +188,21 @@ function Detalhe({ it, aoDecidir }: { it: ItemTela; aoDecidir: () => void }) {
     });
 
   const excluir = () => confirm(`Excluir o item #${it.codigo} e toda a mídia dele? Não dá para desfazer.`) && fazer(() => excluirItem(it.codigo), aoDecidir);
+
+  const { tem, refacoes } = usePlano();
+  const semRefacao = refacoes !== null && (it.refacoes ?? 0) >= refacoes;
+
+  /** Link público de 7 dias: o cliente da agência aprova ou pede ajuste sem entrar no painel. */
+  async function copiarLink() {
+    const r = await gerarLinkAprovacao(it.codigo);
+    if (!r.ok) return void avisar(r);
+    try {
+      await navigator.clipboard.writeText(r.url);
+      toast('Link copiado. Vale 7 dias, só para este post.');
+    } catch {
+      window.prompt('Copie o link de aprovação:', r.url);
+    }
+  }
 
   function decidirAprovar() {
     if (modo === 'data' && !quando) {
@@ -310,7 +291,7 @@ function Detalhe({ it, aoDecidir }: { it: ItemTela; aoDecidir: () => void }) {
                     {pend && !em && (
                       <button type="button" className="btn2 sm" style={{ alignSelf: 'flex-start' }} disabled={pendente} onClick={() => fazer(() => escolherVersao(it.codigo, v.letra))}>
                         Usar a versão {v.letra}
-                        {video && it.versaoNarrada && it.versaoNarrada !== v.letra ? ' (renarra · R$ 0,05)' : ''}
+                        {video && it.versaoNarrada && it.versaoNarrada !== v.letra ? (tem('custos') ? ' (renarra · R$ 0,05)' : ' (refaz a narração)') : ''}
                       </button>
                     )}
                   </div>
@@ -376,7 +357,7 @@ function Detalhe({ it, aoDecidir }: { it: ItemTela; aoDecidir: () => void }) {
               }
             >
               <Icone n="spark" s={15} />
-              Melhorar com IA · R$ 0,01
+              Melhorar com IA<SoCusto> · R$ 0,01</SoCusto>
             </button>
           </div>
         )}
@@ -396,20 +377,22 @@ function Detalhe({ it, aoDecidir }: { it: ItemTela; aoDecidir: () => void }) {
             </div>
             <span className="xs mu">{it.comentarioRefazer ? 'Último pedido: ' + it.comentarioRefazer : it.problemasRubrica?.length ? 'Apontado: ' + it.problemasRubrica.join('; ') : 'Nota dada pelos critérios fixos da avaliação'}</span>
           </div>
-          <div className="box">
-            <div style={{ alignItems: 'baseline' }}>
-              <b>Custo do item</b>
-              <span style={{ fontSize: 22, fontWeight: 700 }}>{dinheiro(it.custo)}</span>
+          <SoCusto>
+            <div className="box">
+              <div style={{ alignItems: 'baseline' }}>
+                <b>Custo do item</b>
+                <span style={{ fontSize: 22, fontWeight: 700 }}>{dinheiro(it.custo)}</span>
+              </div>
+              <div>
+                <span>Reserva do formato</span>
+                <span>{dinheiro(FMT[it.formato].est)}</span>
+              </div>
+              <div>
+                <span>Refazer custa cerca de</span>
+                <span>{dinheiro(FMT[it.formato].est)}</span>
+              </div>
             </div>
-            <div>
-              <span>Reserva do formato</span>
-              <span>{dinheiro(FMT[it.formato].est)}</span>
-            </div>
-            <div>
-              <span>Refazer custa cerca de</span>
-              <span>{dinheiro(FMT[it.formato].est)}</span>
-            </div>
-          </div>
+          </SoCusto>
         </div>
         {pend ? (
           <>
@@ -427,7 +410,7 @@ function Detalhe({ it, aoDecidir }: { it: ItemTela; aoDecidir: () => void }) {
                 <button
                   type="button"
                   className="btn2"
-                  disabled={pendente}
+                  disabled={pendente || semRefacao}
                   onClick={() => {
                     if (!motivo.trim()) {
                       toast('Escolha um motivo ou escreva o que mudar.', { bad: true });
@@ -436,7 +419,7 @@ function Detalhe({ it, aoDecidir }: { it: ItemTela; aoDecidir: () => void }) {
                     fazer(() => refazer({ codigo: it.codigo, motivo }), aoDecidir);
                   }}
                 >
-                  Refazer · ≈ {dinheiro(FMT[it.formato].est)}
+                  {semRefacao ? `Refações usadas (${refacoes} por post)` : <>Refazer<SoCusto> · ≈ {dinheiro(FMT[it.formato].est)}</SoCusto></>}
                 </button>
               </div>
             </div>
@@ -451,6 +434,11 @@ function Detalhe({ it, aoDecidir }: { it: ItemTela; aoDecidir: () => void }) {
               </label>
               {modo === 'data' && <input type="datetime-local" id="quando" value={quando} onChange={(e) => setQuando(e.target.value)} aria-label="Data e hora da publicação" style={{ width: 'auto' }} />}
               <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
+                {tem('link_aprovacao') && (
+                  <button type="button" className="btn2" disabled={pendente} onClick={() => iniciar(copiarLink)} style={{ minHeight: 46, padding: '0 12px' }}>
+                    Link para o cliente
+                  </button>
+                )}
                 <button type="button" className="btn2" disabled={pendente} onClick={excluir} style={{ minHeight: 46, padding: '0 12px', color: 'var(--bad)' }}>
                   Reprovar e excluir
                 </button>
@@ -465,7 +453,7 @@ function Detalhe({ it, aoDecidir }: { it: ItemTela; aoDecidir: () => void }) {
           <div className="apv">
             <span className="spin" style={{ color: 'var(--bi)' }} />
             <span className="small" style={{ color: 'var(--bi)', fontWeight: 600 }}>
-              {s.rotulo}… o valor reservado vira custo real quando terminar.
+              {s.rotulo}…<SoCusto> o valor reservado vira custo real quando terminar.</SoCusto>
             </span>
           </div>
         ) : (

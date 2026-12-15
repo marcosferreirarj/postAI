@@ -1,4 +1,4 @@
-# postAI — automação de 1 perfil Profissional do Instagram
+# postAI — automação de Instagram para vários clientes, com o canal dark do dono na raiz
 
 Marca: nome sempre **postAI**; manual em `postAI/README.md`, logos em `logo/`. Nomes internos (Firebase, Worker, container, bucket, variáveis) seguem `kinamidia`.
 
@@ -23,6 +23,9 @@ Responda em português do Brasil. Toda pendência ou decisão minha: pergunte em
   `cotemais-evolution`, `cotemais-postgres`, `cotemais-redis`. Proibido editar, reiniciar ou recriar esses
   containers, volumes, redes ou o compose deles; proibido `docker compose down`, `system prune`,
   `network prune`. O postAI só usa o projeto compose `kinamidia` em `/opt/kinamidia`.
+- **Todo acesso ao banco passa pela marca.** No painel, `banco()` ou `exigirContexto()`/`exigirAcao()` (`lib/contexto.ts`); no processador, `db()` dentro de
+  `comMarca`. A marca `principal` (dono) fica nas coleções da raiz; as outras, em `marcas/{id}/…`. `dbAdmin` e `dbGlobal` só nos arquivos listados em
+  `scripts/guardas.test.mjs`. O canal dark do dono não muda de tela, dado nem comportamento por causa do SaaS. Plano: `docs/plano-saas.md`.
 - Firebase: projeto `kinamidia1`. Não tocar nos projetos `kina-dev`/`kina-prod` nem no Worker `kina-crons`.
 - Acessos da VM, n8n e Evolution estão em `loginvm.txt` (no `.gitignore`): nunca commitar nem ecoar.
 - Segredos nunca no repositório: `.env.local.example` só com nomes.
@@ -31,6 +34,8 @@ Responda em português do Brasil. Toda pendência ou decisão minha: pergunte em
 
 - `npm test` — testes (`scripts/*.test.mjs`, `infra/**/*.test.mjs`)
 - `npm run typecheck`, `npm run build`
+- Admins do `/admin` (só por script): `node --env-file=.env.local scripts/admins.mjs [incluir|remover|dono <e-mail>]`
+- Teste de ponta a ponta no emulador do Firebase (nada em produção): `npm run e2e`
 - Worker: `cd infra/cloudflare/worker && npx wrangler@4 deploy`
 - Processador na VM: `sh infra/scripts/deploy-processador.sh` (`--env` regrava o `processador.env` a partir do `.env.local`)
 - Painel local sem login (teste automatizado): com `npm run dev` no ar, `node --env-file=.env.local scripts/painel-local.mjs <caminho> [captura.png]`;

@@ -3,6 +3,7 @@
  * (mídias dos últimos 14 dias com o cursor de cada uma, pedidos do painel, contagem do dia): rodada vazia = 1 leitura.
  * Ordem por comentário: classificar → responder (se a regra deixar) → ocultar spam. A resposta tem trava por comentário
  * e, depois de uma queda, confere as respostas já publicadas antes de reenviar.
+ * Marca com regra "comente QUERO" ligada (`regras` no estado): leitura a cada 5 min, e a mensagem no Direct vem antes de tudo.
  */
 import { podeResponderSozinho, conferirResposta, CONFIANCA_MIN, type Comentario } from '../../lib/comentarios.ts';
 import { decifrar } from '../../lib/cripto.ts';
@@ -11,16 +12,19 @@ import { diaSp, notificar } from '../../lib/notificacoes.ts';
 import { MES_VAZIO, competencia } from '../../lib/orcamento.ts';
 import type { Autonomia, CategoriaComentario } from '../../lib/autonomia.ts';
 import type { Item, Perfil } from '../../lib/tipos.ts';
+import { acharRegra, type RegraDm } from '../../lib/regrasDm.ts';
 import { amb } from '../ambiente.ts';
 import { lerAutonomia } from '../autonomia.ts';
 import { custoAvulso, lerOrcamento } from '../custos.ts';
-import { agoraIso, db } from '../firestore.ts';
+import { agoraIso, db, marcaAtual } from '../firestore.ts';
 import { MODELOS, gerarJson } from '../gemini.ts';
-import { apagarComentario, comentariosDaMidia, ocultarComentario, respostasDoComentario, responderComentario } from '../instagram.ts';
+import { apagarComentario, comentariosDaMidia, enviarMensagem, ocultarComentario, respostasDoComentario, responderComentario } from '../instagram.ts';
+import { linkDoPost } from '../marcas.ts';
 import { lerPerfil } from '../perfil.ts';
 import { SCHEMA_CLASSIFICAR, SCHEMA_RESPOSTA, promptClassificar, promptResposta } from '../prompts.ts';
 
 const LER_A_CADA_MS = 15 * 60_000;
+const LER_COM_REGRA_MS = 5 * 60_000;
 const LISTA_A_CADA_MS = 6 * 3_600_000;
 const TRAVA_MS = 10 * 60_000;
 const ESTIMATIVA_CLASSIFICAR = 0.03;
@@ -32,6 +36,8 @@ interface Estado {
   lidoEm: string | null;
   pedidos: boolean;
   respostasDia: { dia: string; n: number };
+  /** Há regra de DM ligada. Quem grava é o painel; aqui só se lê. */
+  regras?: boolean;
 }
 
 const refEstado = () => db().doc('sistema/comentarios');
@@ -126,10 +132,51 @@ async function registrarAcao(cfg: Autonomia, tipo: string, alvo: string, detalhe
   return ref.id;
 }
 
+const DM_PRAZO_MS = 7 * 86_400_000;
+
+/**
+ * Manda as mensagens em `enviando`: as desta rodada e as que ficaram de uma queda. Reenviar é seguro: a Meta recusa a
+ * segunda mensagem para o mesmo comentário.
+ */
+async function enviarDms(token: string, igUserId: string, agora: Date): Promise<string> {
+  const s = await db().collection('comentarios').where('dm.estado', '==', 'enviando').limit(50).get();
+  if (s.empty) return '';
+  let enviadas = 0;
+  let link: string | null | undefined;
+  for (const d of s.docs) {
+    const c = d.data() as Comentario;
+    const dm = c.dm!;
+    const falhou = async (erro: string) => void (await d.ref.update({ dm: { ...dm, estado: 'erro', erro }, estado: 'precisa_voce' }));
+    if (agora.getTime() - Date.parse(c.em) > DM_PRAZO_MS) {
+      await falhou('Passou do prazo de 7 dias da Meta.');
+      continue;
+    }
+    if (dm.link && link === undefined) link = await linkDoPost(marcaAtual(), '');
+    if (dm.link && !link) {
+      await falhou('Crie o link do WhatsApp em Configurações.');
+      continue;
+    }
+    const r = await enviarMensagem(igUserId, token, { comment_id: d.id }, dm.link ? `${dm.texto}\n${link}${c.item}` : dm.texto);
+    if (r.ok) {
+      await d.ref.update({ dm: { ...dm, estado: 'enviada', erro: null }, estado: 'respondido', respondidoEm: agoraIso() });
+      enviadas++;
+    } else if (/sem resposta|HTTP 5\d\d|\((4|17|32|613)\)/.test(r.erro)) {
+      // Meta fora do ar ou no limite de chamadas: fica para a próxima rodada.
+      return `${enviadas} DM(s); parou: ${r.erro}`;
+    } else {
+      await falhou(r.erro);
+      if (/\((10|200|190)\)|permission/i.test(r.erro))
+        await notificar(db(), { tipo: 'erro', titulo: 'Reconecte o Instagram com a permissão de mensagens', texto: `A Meta recusou o envio no Direct: ${r.erro}. Gere o token de novo com instagram_business_manage_messages (Configurações › Instagram).`, link: '/ajuda/instagram', chave: `sistema_dm_permissao_${diaSp(agora)}` }, agora);
+    }
+  }
+  return `${enviadas} DM(s)`;
+}
+
 /** Lê os novos na Meta, classifica numa chamada e decide cada um. */
 async function lerEDecidir(e: Estado, token: string, perfil: Perfil, cfg: Autonomia, agora: Date): Promise<string> {
   if (!e.listaEm || agora.getTime() - Date.parse(e.listaEm) > LISTA_A_CADA_MS) await atualizarLista(e, agora);
   const novos: (Comentario & { legenda: string })[] = [];
+  const regras = e.regras ? (((await db().doc('config/regrasDm').get()).get('lista') as RegraDm[] | undefined) ?? []) : [];
   for (const m of e.midias) {
     const r = await comentariosDaMidia(m.mediaId, token, m.ate);
     if (!r.ok) {
@@ -139,16 +186,20 @@ async function lerEDecidir(e: Estado, token: string, perfil: Perfil, cfg: Autono
     }
     for (const c of r.comentarios.filter((x) => x.autorId !== perfil.igUserId)) {
       const doc: Comentario = { id: c.id, item: m.item, mediaId: m.mediaId, texto: c.texto, autor: c.autor, em: c.em, categoria: null, confianca: null, estado: 'novo', resposta: null, oculto: c.oculto, desfazer: null };
+      const regra = acharRegra(regras, doc);
+      if (regra) doc.dm = { regra: regra.id, texto: regra.texto, link: regra.link, estado: 'enviando', erro: null };
       try {
         await refCom(c.id).create(doc);
-        novos.push({ ...doc, legenda: m.legenda });
+        // Quem pediu a mensagem já está atendido: não passa pela IA.
+        if (!regra) novos.push({ ...doc, legenda: m.legenda });
       } catch {
         // Já gravado numa rodada anterior.
       }
     }
     if (r.comentarios[0]) m.ate = r.comentarios[0].em;
   }
-  if (!novos.length) return `${e.midias.length} mídia(s), nada novo`;
+  const dms = e.regras ? await enviarDms(token, perfil.igUserId, agora) : '';
+  if (!novos.length) return [`${e.midias.length} mídia(s), nada novo`, dms].filter(Boolean).join('; ');
 
   const { teto } = await lerOrcamento();
   const res = await reservarAvulso(db(), ESTIMATIVA_CLASSIFICAR, teto);
@@ -212,13 +263,28 @@ async function lerEDecidir(e: Estado, token: string, perfil: Perfil, cfg: Autono
     precisam++;
   }
   if (precisam) await notificar(db(), { tipo: 'esperando', titulo: `${precisam} comentário(s) precisam de você`, texto: novos.slice(0, 3).map((n) => `@${n.autor}: ${n.texto.slice(0, 60)}`).join(' · '), link: '/comentarios?aba=voce', chave: `comentarios_${agora.toISOString().slice(0, 16)}` }, agora);
-  return `${novos.length} novo(s); ${respondidos} respondido(s) pela IA; ${precisam} para você`;
+  return [`${novos.length} novo(s); ${respondidos} respondido(s) pela IA; ${precisam} para você`, dms].filter(Boolean).join('; ');
 }
 
+const rodando = new Set<string>();
+
+/** Uma rodada por marca de cada vez: três tarefas chamam esta, e duas juntas mandariam a mesma mensagem. */
 export async function comentarios(agora = new Date()): Promise<string> {
+  const marca = marcaAtual();
+  if (rodando.has(marca)) return 'já em andamento';
+  rodando.add(marca);
+  try {
+    return await rodada(agora);
+  } finally {
+    rodando.delete(marca);
+  }
+}
+
+async function rodada(agora: Date): Promise<string> {
   const snap = await refEstado().get();
   const e: Estado = { midias: [], listaEm: null, lidoEm: null, pedidos: false, respostasDia: { dia: '', n: 0 }, ...(snap.data() as Partial<Estado> | undefined) };
-  const ler = !e.lidoEm || agora.getTime() - Date.parse(e.lidoEm) >= LER_A_CADA_MS;
+  const listaAntes = e.listaEm;
+  const ler = !e.lidoEm || agora.getTime() - Date.parse(e.lidoEm) >= (e.regras ? LER_COM_REGRA_MS : LER_A_CADA_MS);
   if (!e.pedidos && !ler) return 'nada a fazer';
   const [cfg, perfil] = await Promise.all([lerAutonomia(), lerPerfil()]);
   if (!perfil.tokenCifrado) return 'sem token da Meta';
@@ -232,6 +298,8 @@ export async function comentarios(agora = new Date()): Promise<string> {
     feitos.push(await lerEDecidir(e, token, perfil, cfg, agora));
     e.lidoEm = agora.toISOString();
   } else if (ler) e.lidoEm = agora.toISOString();
-  await refEstado().set(e);
+  // `regras` é do painel, e o post recém-publicado zera `listaEm`: nenhum dos dois pode ser desfeito por esta gravação.
+  const { regras: _, listaEm, ...resto } = e;
+  await refEstado().set({ ...resto, ...(listaEm === listaAntes ? {} : { listaEm }) }, { merge: true });
   return feitos.join('; ') || 'respostas desligadas';
 }

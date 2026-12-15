@@ -1,19 +1,19 @@
 /**
- * A autorização de verdade do painel: decodifica o cookie no servidor e
- * confere a allowlist. Mesmo desenho de lib/firebase/serverAuth.ts do kina.
+ * Quem está logado: decodifica o cookie no servidor. O que a pessoa pode ver (cliente, marca, admin) está em
+ * lib/contexto.ts. Mesmo desenho de lib/firebase/serverAuth.ts do kina.
  */
 
 import 'server-only';
 
 import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { authAdmin, initializationError } from '@/lib/firebase/admin';
-import { COOKIE_BYPASS, bypassLocalValido, listaPermitida, podeEntrar } from '@/lib/acesso';
+import { COOKIE_BYPASS, bypassLocalValido, listaPermitida, loginValido } from '@/lib/acesso';
 
 export const NOME_COOKIE_SESSAO = '__session';
 export const DURACAO_SESSAO_MS = 5 * 24 * 60 * 60 * 1000;
 
+/** E-mails do dono: entram no canal dark mesmo sem os documentos do SaaS. */
 export const permitidos = () => listaPermitida(process.env.PAINEL_EMAILS);
 
 export async function lerSessao(): Promise<DecodedIdToken | null> {
@@ -29,15 +29,14 @@ export async function lerSessao(): Promise<DecodedIdToken | null> {
   try {
     // checkRevoked: sessão revogada perde o acesso na hora.
     const claims = await authAdmin().verifySessionCookie(sessao, true);
-    return podeEntrar(claims, permitidos()) ? claims : null;
+    return loginValido(claims) ? claims : null;
   } catch {
     return null;
   }
 }
 
-/** Primeira linha de toda página e Server Action do painel. */
-export async function exigirSessao(): Promise<DecodedIdToken> {
-  const claims = await lerSessao();
-  if (!claims) redirect('/login');
-  return claims;
+/** Troca o ID token pelo cookie HttpOnly. */
+export async function abrirSessao(idToken: string): Promise<void> {
+  const cookie = await authAdmin().createSessionCookie(idToken, { expiresIn: DURACAO_SESSAO_MS });
+  (await cookies()).set(NOME_COOKIE_SESSAO, cookie, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: DURACAO_SESSAO_MS / 1000 });
 }

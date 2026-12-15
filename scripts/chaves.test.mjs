@@ -19,7 +19,7 @@ test('resolverChaves: sem documento usa o ambiente; sem nada, null', () => {
   const c = resolverChaves(undefined, ENV, K);
   assert.deepEqual(c.youtube, { id: 'env-id', segredo: 'env-seg', origem: 'ambiente' });
   assert.deepEqual(c.gemini, { chave: 'env-gem', origem: 'ambiente' });
-  assert.deepEqual(resolverChaves(undefined, {}, K), { youtube: null, tiktok: null, gemini: null });
+  assert.deepEqual(resolverChaves(undefined, {}, K), { youtube: null, tiktok: null, gemini: null, mercadoPago: null, instagram: null });
 });
 
 test('resolverChaves: par incompleto ou chave de cripto errada caem no ambiente, sem misturar', () => {
@@ -29,6 +29,12 @@ test('resolverChaves: par incompleto ou chave de cripto errada caem no ambiente,
   assert.equal(resolverChaves(doc, ENV, outra).youtube.origem, 'ambiente');
   assert.equal(resolverChaves(doc, ENV, undefined).gemini.chave, 'env-gem');
   assert.equal(resolverChaves(doc, {}, outra).youtube, null);
+});
+
+test('Mercado Pago e app da Meta: só do banco, cifrados', () => {
+  const c = resolverChaves({ mercadoPagoCifrado: cifrar('APP_USR-1', K), instagramId: '99', instagramSegredoCifrado: cifrar('seg', K) }, {}, K);
+  assert.deepEqual([c.mercadoPago, c.instagram], [{ token: 'APP_USR-1' }, { id: '99', segredo: 'seg' }]);
+  assert.equal(resolverChaves({ instagramId: '99' }, {}, K).instagram, null);
 });
 
 test('finalDe e formatoTiktokOk', () => {

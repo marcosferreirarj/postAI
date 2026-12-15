@@ -63,7 +63,7 @@ export function Sino() {
               })
             }
           >
-            Marcar todas como lidas
+            Marcar lidas
           </button>
           <button type="button" className="btn2 ico" onClick={() => setAberto(false)} aria-label="Fechar">
             <Icone n="x" />
@@ -76,7 +76,7 @@ export function Sino() {
             </span>
           ) : lista.length ? (
             lista.map((n) => (
-              <button key={n.id} type="button" className="nv" onClick={() => ir(n)} disabled={pendente} style={{ alignItems: 'flex-start', textAlign: 'left', fontWeight: n.lida ? 400 : 600, opacity: n.lida ? 0.75 : 1 }}>
+              <button key={n.id} type="button" className="nv" onClick={() => ir(n)} disabled={pendente} style={{ flex: 'none', padding: '8px 10px', alignItems: 'flex-start', textAlign: 'left', fontWeight: n.lida ? 400 : 600, opacity: n.lida ? 0.75 : 1 }}>
                 <i aria-hidden style={{ flex: 'none', width: 8, height: 8, marginTop: 7, borderRadius: 4, background: n.lida ? 'transparent' : (COR[n.tipo] ?? 'var(--mu)') }} />
                 <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
                   <span>{n.titulo}</span>

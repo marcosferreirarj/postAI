@@ -11,6 +11,7 @@ import { reagendarItem } from '../acoes';
 import { avisar, toast } from '../Avisos';
 import { BotaoGerar } from '../Casca';
 import { EscolherData } from '../EscolherData';
+import { SoCusto } from '../Plano';
 import { Cabecalho, ChipStatus, DN, FMT, MES, Miniatura, dinheiro, fhora, titulo } from '../ui';
 
 type ItemCal = Item & { thumb: { url: string; video: boolean } | null };
@@ -241,8 +242,12 @@ export function Calendario({ itens, agendas }: { itens: ItemCal[]; agendas: Agen
             <p className="small mu" style={{ margin: 0 }}>
               {porSemana ? (
                 <>
-                  As agendas ativas criam <b style={{ color: 'var(--tx)' }}>{porSemana} publicações</b> por semana e reservam cerca de{' '}
-                  <b style={{ color: 'var(--tx)' }}>{dinheiro(custoSemana)}</b>.
+                  As agendas ativas criam <b style={{ color: 'var(--tx)' }}>{porSemana} publicações</b> por semana
+                  <SoCusto>
+                    {' '}
+                    e reservam cerca de <b style={{ color: 'var(--tx)' }}>{dinheiro(custoSemana)}</b>
+                  </SoCusto>
+                  .
                 </>
               ) : (
                 'Nenhuma agenda ativa. Os horários tracejados aparecem quando você criar uma.'

@@ -1,6 +1,6 @@
 /**
  * Firebase Admin SDK — só no servidor. Ignora as firestore.rules: quem
- * autoriza é o código (toda Server Action começa por `exigirSessao()`).
+ * autoriza é o código (toda Server Action começa pela guarda de lib/contexto.ts).
  * Mesmo desenho de lib/firebase/admin.ts do kina.
  */
 

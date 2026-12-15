@@ -27,7 +27,7 @@ export function BotaoGoogle() {
         const { erro: msg } = (await resposta.json().catch(() => ({}))) as { erro?: string };
         return setErro(msg ?? 'Não foi possível entrar.');
       }
-      window.location.assign('/');
+      window.location.assign('/admin');
     } catch {
       setErro('Login cancelado ou bloqueado pelo navegador.');
     } finally {

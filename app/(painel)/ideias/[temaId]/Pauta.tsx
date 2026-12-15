@@ -8,10 +8,12 @@ import { ESTIMATIVA_PAUTA, IDEIAS_POR_PAUTA } from '@/lib/pauta';
 import type { Destino, Formato, IdeiaPauta } from '@/lib/tipos';
 import { editarIdeiaPauta, gerarAgora, gerarPauta } from '../../acoes';
 import { avisar } from '../../Avisos';
+import { usePlano } from '../../Plano';
 import { Icone, dinheiro } from '../../ui';
 
 export function Pauta({ temaId, formato, destinos, pauta, gerandoNoServidor }: { temaId: string; formato: Formato; destinos: Destino[]; pauta: IdeiaPauta[]; gerandoNoServidor: boolean }) {
   const router = useRouter();
+  const custos = usePlano().tem('custos');
   const [emTransicao, iniciar] = useTransition();
   const [gerandoAqui, setGerando] = useState(false);
   // Página recarregada no meio: o servidor diz que segue gerando, e a Casca atualiza a tela quando acabar.
@@ -47,7 +49,7 @@ export function Pauta({ temaId, formato, destinos, pauta, gerandoNoServidor }: {
         <h2 style={{ flex: 1 }}>Próximas ({pauta.length})</h2>
         <button type="button" className="btn sm" disabled={pendente} onClick={gerar}>
           {gerando ? <span className="spin" /> : <Icone n="spark" s={15} />}
-          {gerando ? `Gerando ${IDEIAS_POR_PAUTA} ideias… leva cerca de 1 min` : `${pauta.length ? `Gerar mais ${IDEIAS_POR_PAUTA} ideias` : `Gerar pauta (${IDEIAS_POR_PAUTA} ideias)`} · ≈ ${dinheiro(ESTIMATIVA_PAUTA)}`}
+          {gerando ? `Gerando ${IDEIAS_POR_PAUTA} ideias… leva cerca de 1 min` : `${pauta.length ? `Gerar mais ${IDEIAS_POR_PAUTA} ideias` : `Gerar pauta (${IDEIAS_POR_PAUTA} ideias)`}${custos ? ` · ≈ ${dinheiro(ESTIMATIVA_PAUTA)}` : ''}`}
         </button>
       </div>
       {pauta.length ? (
